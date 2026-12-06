@@ -1,0 +1,45 @@
+:root {
+  font-family: Tahoma, Verdana, Arial, sans-serif;
+  color: #d3c7b9;
+  background: #080706;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  --text-primary: #e7ddd0;
+  --text-muted: #9c9081;
+  --accent: #bd6443;
+  --heading: Tahoma, Verdana, Arial, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  background:
+    radial-gradient(ellipse at 9% 0%, rgb(101 42 27 / 13%), transparent 36%),
+    radial-gradient(ellipse at 91% 42%, rgb(76 58 34 / 8%), transparent 34%),
+    repeating-linear-gradient(
+      0deg,
+      rgb(255 255 255 / 1.1%) 0,
+      rgb(255 255 255 / 1.1%) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    linear-gradient(180deg, #090807 0%, #100d0b 100%);
+  background-attachment: fixed;
+}
+
+button {
+  font: inherit;
+}
+
+::selection {
+  color: #f5eadd;
+  background: #8b3828;
+}
