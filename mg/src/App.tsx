@@ -9,7 +9,7 @@ import './App.css'
 
 const tabs = [
   'Home',
-  'Scams',
+  'Get Rich Quick',
   'Play the Odds',
   'Email',
   'Sharks',
@@ -22,6 +22,13 @@ type OddsOption = (typeof oddsOptions)[number]
 type ContactType = 'Friend' | 'Shark'
 type ContactFilter = 'All' | ContactType
 type ContactSort = 'newest' | 'oldest' | 'relationship'
+type ContactRisk = 'High Risk' | 'Questionable' | 'Safe' | 'Philanthropic'
+type ContactOpportunityStatus =
+  | 'available'
+  | 'pending'
+  | 'accepted'
+  | 'declined'
+  | 'completed'
 type MarketFilter = 'all' | 'owned' | 'unowned'
 type MarketSort = 'ascending' | 'descending'
 
@@ -45,6 +52,25 @@ type MarketState = {
 const startingDebt = 2_200_000
 const startingCash = 12.47
 const sharkRefreshInterval = 5 * 60 * 1000
+const contactRefreshInterval = 5 * 60 * 1000
+const openMarketContactCount = 6
+const standardContactJobCost = 25
+const bobbyContactJobCost = 50
+const bobbyGridSize = 4
+const bobbyCoinCount = 4
+const bobbyBombCount = 3
+const bobbyStartingLives = 2
+const bobbyCoinReward = 50
+const bobbyArrowSymbols: Record<BobbyDirection, string> = {
+  up: '↑',
+  'up-right': '↗',
+  'up-left': '↖',
+  down: '↓',
+  'down-right': '↘',
+  'down-left': '↙',
+  left: '←',
+  right: '→',
+}
 const sharkContactCount = 10
 const maxSharksPerCompany = 3
 const maxPendingSharkRequests = 2
@@ -89,7 +115,7 @@ function createSharkPatience(): Record<SharkCompany, number> {
   }
 }
 
-const sharkCustomerTypes = ['Low', 'Mid', 'High-end'] as const
+const sharkCustomerTypes = ['Low', 'Mid', 'High-end', 'Elite'] as const
 type SharkCustomerType = (typeof sharkCustomerTypes)[number]
 
 type OfferRange = {
@@ -99,9 +125,10 @@ type OfferRange = {
 }
 
 const sharkOfferRanges: Record<SharkCustomerType, OfferRange> = {
-  Low: { min: 500, max: 4_999, minimumBalance: 0 },
-  Mid: { min: 5_000, max: 49_999, minimumBalance: 10_000 },
-  'High-end': { min: 50_000, max: 250_000, minimumBalance: 100_000 },
+  Low: { min: 500, max: 1_000, minimumBalance: 0 },
+  Mid: { min: 5_000, max: 10_000, minimumBalance: 10_000 },
+  'High-end': { min: 10_000, max: 50_000, minimumBalance: 50_000 },
+  Elite: { min: 50_000, max: 100_000, minimumBalance: 100_000 },
 }
 
 const sharkResponseTimeRanges: Record<
@@ -111,6 +138,7 @@ const sharkResponseTimeRanges: Record<
   Low: { min: 15_000, max: 30_000 },
   Mid: { min: 60_000, max: 120_000 },
   'High-end': { min: 180_000, max: 240_000 },
+  Elite: { min: 240_000, max: 300_000 },
 }
 
 type PortraitHairStyle =
@@ -161,6 +189,47 @@ type SharkDeal = {
   repaymentDue: number
   outstanding: number
   repaid: boolean
+}
+
+type ContactOpportunity = {
+  id: string
+  name: string
+  business: string
+  risk: ContactRisk
+  minimumReputation: number
+  minimumBalance: number
+  payout: number
+  payoutMax?: number
+  portrait: PortraitPalette
+  referredBy?: string
+  status: ContactOpportunityStatus
+  resolveAt?: number
+  acceptanceChanceAtRequest?: number
+}
+
+type BobbyDirection =
+  | 'up'
+  | 'up-right'
+  | 'right'
+  | 'down-right'
+  | 'down'
+  | 'down-left'
+  | 'left'
+  | 'up-left'
+type BobbyTile = {
+  kind: 'coin' | 'bomb' | 'empty'
+  revealed: boolean
+  direction?: BobbyDirection
+  distance?: number
+}
+type BobbyGame = {
+  tiles: BobbyTile[]
+  lives: number
+  coinsCollected: number
+}
+type BobbyBoardFeedback = {
+  kind: 'coin' | 'bomb'
+  sequence: number
 }
 
 type ContactListEntry =
@@ -439,11 +508,13 @@ function getMarketTiming(cycleStartedAt: number, now: number) {
 
 function pickSharkCustomerType(bankBalance: number): SharkCustomerType {
   const probabilities: Record<SharkCustomerType, number> =
-    bankBalance >= sharkOfferRanges['High-end'].minimumBalance
-      ? { Low: 20, Mid: 20, 'High-end': 60 }
-      : bankBalance >= sharkOfferRanges.Mid.minimumBalance
-        ? { Low: 20, Mid: 60, 'High-end': 20 }
-        : { Low: 60, Mid: 20, 'High-end': 20 }
+    bankBalance >= sharkOfferRanges.Elite.minimumBalance
+      ? { Low: 10, Mid: 20, 'High-end': 30, Elite: 40 }
+      : bankBalance >= sharkOfferRanges['High-end'].minimumBalance
+        ? { Low: 20, Mid: 20, 'High-end': 60, Elite: 0 }
+        : bankBalance >= sharkOfferRanges.Mid.minimumBalance
+          ? { Low: 20, Mid: 60, 'High-end': 20, Elite: 0 }
+          : { Low: 60, Mid: 20, 'High-end': 20, Elite: 0 }
   let selection = Math.random() * 100
 
   for (const customerType of sharkCustomerTypes) {
@@ -470,9 +541,10 @@ function createSharkProspects(
 
     const customerType = pickSharkCustomerType(bankBalance)
     const range = sharkOfferRanges[customerType]
-    const roundedSteps = Math.floor((range.max - range.min) / 100)
+    const amountStep = 50
+    const roundedSteps = Math.floor((range.max - range.min) / amountStep)
     const amount =
-      range.min + Math.floor(Math.random() * (roundedSteps + 1)) * 100
+      range.min + Math.floor(Math.random() * (roundedSteps + 1)) * amountStep
 
     return {
       id: `${Date.now()}-${index}-${Math.floor(Math.random() * 1_000_000)}`,
@@ -545,6 +617,287 @@ const contacts = [
   },
 ]
 
+const contactRisks = [
+  'High Risk',
+  'Questionable',
+  'Safe',
+  'Philanthropic',
+] as const
+const contactOpportunityStatuses = [
+  'available',
+  'pending',
+  'accepted',
+  'declined',
+  'completed',
+] as const
+const openMarketPeople = [
+  { name: 'Mina Calder', business: 'After-hours delivery route' },
+  { name: 'Dax Rourke', business: 'Unclaimed freight recovery' },
+  { name: 'Tessa Vale', business: 'Neighborhood tech repairs' },
+  { name: 'Orin Bell', business: 'Private event security' },
+  { name: 'Lena Quill', business: 'Independent market research' },
+  { name: 'Wes Ketter', business: 'Warehouse inventory audit' },
+  { name: 'Nico Venn', business: 'Courier dispatch service' },
+  { name: 'Rhea Moss', business: 'Community food distribution' },
+] as const
+function createBobbyReferral(): ContactOpportunity {
+  return {
+    id: 'referral-bobby-shingles',
+    name: 'Bobby Shingles',
+    business: 'QueCoin Mining Operation',
+    risk: 'Safe',
+    minimumReputation: 1,
+    minimumBalance: 0,
+    payout: 25,
+    payoutMax: 175,
+    portrait: {
+      background: '#202b30',
+      hair: '#24201c',
+      shirt: '#31505a',
+      skin: '#bd8d6a',
+      hairStyle: 'cropped',
+      faceShape: 'round',
+      facialHair: 'stubble',
+      glasses: 'square',
+      accessory: 'none',
+    },
+    referredBy: 'Jabstep',
+    status: 'available',
+  }
+}
+
+function getContactJobCost(opportunity: ContactOpportunity) {
+  return opportunity.id === 'referral-bobby-shingles'
+    ? bobbyContactJobCost
+    : standardContactJobCost
+}
+
+function getBobbyDistance(firstIndex: number, secondIndex: number) {
+  const firstRow = Math.floor(firstIndex / bobbyGridSize)
+  const firstColumn = firstIndex % bobbyGridSize
+  const secondRow = Math.floor(secondIndex / bobbyGridSize)
+  const secondColumn = secondIndex % bobbyGridSize
+  return (
+    Math.abs(firstRow - secondRow) + Math.abs(firstColumn - secondColumn)
+  )
+}
+
+function getBobbyDirectionsToward(
+  sourceIndex: number,
+  targetIndex: number,
+): BobbyDirection[] {
+  const sourceRow = Math.floor(sourceIndex / bobbyGridSize)
+  const sourceColumn = sourceIndex % bobbyGridSize
+  const targetRow = Math.floor(targetIndex / bobbyGridSize)
+  const targetColumn = targetIndex % bobbyGridSize
+  const vertical = targetRow < sourceRow ? 'up' : targetRow > sourceRow ? 'down' : ''
+  const horizontal =
+    targetColumn < sourceColumn
+      ? 'left'
+      : targetColumn > sourceColumn
+        ? 'right'
+        : ''
+  const direction: BobbyDirection | undefined =
+    vertical && horizontal
+      ? vertical === 'up'
+        ? horizontal === 'left'
+          ? 'up-left'
+          : 'up-right'
+        : horizontal === 'left'
+          ? 'down-left'
+          : 'down-right'
+      : vertical === 'up'
+        ? 'up'
+        : vertical === 'down'
+          ? 'down'
+          : horizontal === 'left'
+            ? 'left'
+            : horizontal === 'right'
+              ? 'right'
+              : undefined
+  return direction ? [direction] : []
+}
+
+function countBobbyPossibleArrows(
+  targetIndex: number,
+  coinIndices: number[],
+  tiles: BobbyTile[],
+) {
+  return tiles.reduce((count, tile, sourceIndex) => {
+    if (tile.kind !== 'empty' || sourceIndex === targetIndex) return count
+    const nearestDistance = Math.min(
+      ...coinIndices.map((coinIndex) =>
+        getBobbyDistance(sourceIndex, coinIndex),
+      ),
+    )
+    if (getBobbyDistance(sourceIndex, targetIndex) !== nearestDistance) {
+      return count
+    }
+    return count + 1
+  }, 0)
+}
+
+function getBobbyClue(
+  sourceIndex: number,
+  tiles: BobbyTile[],
+): Pick<BobbyTile, 'direction' | 'distance'> | null {
+  const coinIndices = tiles.flatMap((tile, index) =>
+    tile.kind === 'coin' && !tile.revealed ? [index] : [],
+  )
+  if (coinIndices.length === 0) return null
+
+  const distance = Math.min(
+    ...coinIndices.map((coinIndex) =>
+      getBobbyDistance(sourceIndex, coinIndex),
+    ),
+  )
+  const nearestCoinIndices = coinIndices
+    .filter((coinIndex) => getBobbyDistance(sourceIndex, coinIndex) === distance)
+    .sort(
+      (left, right) =>
+        countBobbyPossibleArrows(left, coinIndices, tiles) -
+          countBobbyPossibleArrows(right, coinIndices, tiles) ||
+        left - right,
+    )
+  const targetIndex = nearestCoinIndices[0]
+  const directions = getBobbyDirectionsToward(sourceIndex, targetIndex)
+  const direction = directions[0]
+
+  return { direction, distance }
+}
+
+function pickRandomIndices(indices: number[], count: number) {
+  const shuffled = [...indices]
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const randomIndex = Math.floor(Math.random() * (index + 1))
+    const current = shuffled[index]
+    shuffled[index] = shuffled[randomIndex]
+    shuffled[randomIndex] = current
+  }
+  return shuffled.slice(0, count)
+}
+
+function createBobbyGame(): BobbyGame {
+  const indices = Array.from(
+    { length: bobbyGridSize * bobbyGridSize },
+    (_value, index) => index,
+  )
+  const coinIndices = pickRandomIndices(indices, bobbyCoinCount)
+  const bombIndices = pickRandomIndices(
+    indices.filter((index) => !coinIndices.includes(index)),
+    bobbyBombCount,
+  )
+  const tiles = indices.map((index): BobbyTile => ({
+    kind: coinIndices.includes(index)
+      ? 'coin'
+      : bombIndices.includes(index)
+        ? 'bomb'
+        : 'empty',
+    revealed: false,
+  }))
+  const startIndex = pickRandomIndices(
+    indices.filter((index) => tiles[index].kind === 'empty'),
+    1,
+  )[0]
+  const clue = getBobbyClue(startIndex, tiles)
+  tiles[startIndex] = { ...tiles[startIndex], revealed: true, ...clue }
+
+  return {
+    tiles,
+    lives: bobbyStartingLives,
+    coinsCollected: 0,
+  }
+}
+
+function createOpenMarket(now = Date.now()): ContactOpportunity[] {
+  const people = [...openMarketPeople]
+    .sort(() => Math.random() - 0.5)
+    .slice(0, openMarketContactCount)
+  const riskOptions = contactRisks
+
+  return people.map((person, index) => {
+    const risk = riskOptions[Math.floor(Math.random() * riskOptions.length)]
+    const minimumReputation = [5, 8, 12, 18, 25, 35][index] ?? 5
+    const minimumBalance = [500, 1500, 4000, 10_000, 30_000, 75_000][index] ?? 500
+    const payoutBase = [350, 700, 1200, 2200, 4000, 7000][index] ?? 350
+    const riskMultiplier: Record<ContactRisk, number> = {
+      'High Risk': 2.5,
+      Questionable: 1.6,
+      Safe: 1,
+      Philanthropic: 0.7,
+    }
+
+    return {
+      id: `market-${now}-${index}-${Math.floor(Math.random() * 1_000_000)}`,
+      name: person.name,
+      business: person.business,
+      risk,
+      minimumReputation,
+      minimumBalance,
+      payout: Math.round(payoutBase * riskMultiplier[risk]),
+      portrait: createSharkPortrait(),
+      status: 'available',
+    }
+  })
+}
+
+function isContactOpportunity(value: unknown): value is ContactOpportunity {
+  if (!isRecord(value)) return false
+  return (
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.business === 'string' &&
+    isOneOf(contactRisks, value.risk) &&
+    typeof value.minimumReputation === 'number' &&
+    Number.isFinite(value.minimumReputation) &&
+    value.minimumReputation >= 1 &&
+    typeof value.minimumBalance === 'number' &&
+    Number.isFinite(value.minimumBalance) &&
+    value.minimumBalance >= 0 &&
+    typeof value.payout === 'number' &&
+    Number.isFinite(value.payout) &&
+    value.payout > 0 &&
+    (value.payoutMax === undefined ||
+      (typeof value.payoutMax === 'number' &&
+        Number.isFinite(value.payoutMax) &&
+        value.payoutMax >= value.payout)) &&
+    isPortraitPalette(value.portrait) &&
+    (value.referredBy === undefined || typeof value.referredBy === 'string') &&
+    isOneOf(contactOpportunityStatuses, value.status) &&
+    (value.resolveAt === undefined ||
+      (typeof value.resolveAt === 'number' && Number.isFinite(value.resolveAt))) &&
+    (value.acceptanceChanceAtRequest === undefined ||
+      (typeof value.acceptanceChanceAtRequest === 'number' &&
+        Number.isFinite(value.acceptanceChanceAtRequest) &&
+        value.acceptanceChanceAtRequest >= 0 &&
+        value.acceptanceChanceAtRequest <= 100))
+  )
+}
+
+function getReputation(
+  bankBalance: number,
+  riskLevel: number,
+  credibleContactCount: number,
+  hasAcceptedBobbyWork: boolean,
+  bobbyReputationBonus: number,
+) {
+  if (!hasAcceptedBobbyWork) return 1
+
+  const wealthReputation =
+    Math.log10(Math.max(1, bankBalance) / startingCash) * 8
+  return Math.min(
+    100,
+    Math.max(
+      5,
+      5 +
+        wealthReputation +
+        credibleContactCount * 2 -
+        riskLevel * 0.5 +
+        bobbyReputationBonus,
+    ),
+  )
+}
+
 type EmailMessage = {
   id: string
   sender: string
@@ -572,9 +925,10 @@ const firstEmail: EmailMessage = {
     'Did you get into Martingale yet?',
     "Shit's lit, right? Make sure you put in what you want your little 'code name' so people know what to call you. If you end up changing your mind, just go back to that email later and confirm whatever new alias you're feeling.", 
     "I assume they gave you the rundown of how this shit works, right? If not, let me help you out a little. Obviously you already know Martingale is the site for assholes who need quick money.",
-    "It's all about putting the odds back in your favor. They got everything you need here. Contacts who know how the markets move, what gonna hit big, the easiest idiots to scam.",
+    "It's all about putting the odds back in your favor. They got everything you need here. Contacts who know how the markets move, what gonna hit big, the easiest idiots to scam, you name it",
     "You wanna clear your debts in a morally questionable way? You found the place. I'll keep in touch with you, trying to help out where I can, give you some good contacts, get you started.", 
     "Go check out the site a little. Maybe reach out to some sharks to get some starting cash and see who'll respond.",
+    "oh , and once you get some money from a shark or two, reach out to Bobby in your contacts. I referred you to him. He's looking for miners right now.",
     "Let me know if you have any questions, I got you.",
     "Good Luck, \n JabStep"
   ],
@@ -671,6 +1025,7 @@ type SavedGame = {
   version: 1
   activeTab: Tab
   hasUnreadEmail: boolean
+  hasUnreadReferrals: boolean
   seenEmailIds?: string[]
   selectedEmailId: string
   alias: string
@@ -684,6 +1039,12 @@ type SavedGame = {
   waitingOnPendingReplies: boolean
   sharkPatience?: Record<SharkCompany, number>
   marketState?: MarketState
+  openMarket: ContactOpportunity[]
+  referrals: ContactOpportunity[]
+  contactRefreshAt: number
+  riskLevel: number
+  completedContactIds: string[]
+  bobbyReputationBonus: number
 }
 
 type SavedGameLoadResult = {
@@ -733,6 +1094,7 @@ function isSharkProspect(value: unknown): value is SharkProspect {
     typeof value.amount === 'number' &&
     Number.isFinite(value.amount) &&
     value.amount >= 0 &&
+    value.amount <= sharkOfferRanges[value.customerType].max &&
     (value.interestRate === undefined || isValidInterestRate(value.interestRate)) &&
     isPortraitPalette(value.portrait) &&
     isOneOf(sharkProspectStatuses, value.status) &&
@@ -941,6 +1303,7 @@ function isSavedGame(value: unknown): value is SavedGame {
     value.version === 1 &&
     isOneOf(tabs, value.activeTab) &&
     typeof value.hasUnreadEmail === 'boolean' &&
+    typeof value.hasUnreadReferrals === 'boolean' &&
     (value.seenEmailIds === undefined ||
       (Array.isArray(value.seenEmailIds) &&
         value.seenEmailIds.every((id) => typeof id === 'string'))) &&
@@ -968,7 +1331,21 @@ function isSavedGame(value: unknown): value is SavedGame {
     typeof value.sharkRefreshDue === 'boolean' &&
     typeof value.waitingOnPendingReplies === 'boolean' &&
     (value.sharkPatience === undefined ||
-      isSharkPatience(value.sharkPatience))
+      isSharkPatience(value.sharkPatience)) &&
+    Array.isArray(value.openMarket) &&
+    value.openMarket.every(isContactOpportunity) &&
+    Array.isArray(value.referrals) &&
+    value.referrals.every(isContactOpportunity) &&
+    typeof value.contactRefreshAt === 'number' &&
+    Number.isFinite(value.contactRefreshAt) &&
+    typeof value.riskLevel === 'number' &&
+    Number.isFinite(value.riskLevel) &&
+    value.riskLevel >= 0 &&
+    Array.isArray(value.completedContactIds) &&
+    value.completedContactIds.every((id) => typeof id === 'string') &&
+    typeof value.bobbyReputationBonus === 'number' &&
+    Number.isFinite(value.bobbyReputationBonus) &&
+    value.bobbyReputationBonus >= 0
   )
 }
 
@@ -976,23 +1353,84 @@ function migrateSavedGameExtensions(value: unknown) {
   if (!isRecord(value)) return { value, warning: null }
 
   const migrated: Record<string, unknown> = { ...value }
+  const migrationTime = Date.now()
   let repairedOfferRates = false
   let repairedPatience = false
   let repairedMarketState = false
+  if (!Array.isArray(value.openMarket)) {
+    migrated.openMarket = createOpenMarket(migrationTime)
+  } else {
+    migrated.openMarket = value.openMarket.map((opportunity) =>
+      isRecord(opportunity) && opportunity.status === 'completed'
+        ? { ...opportunity, status: 'accepted' }
+        : opportunity,
+    )
+  }
+  if (!Array.isArray(value.referrals)) {
+    migrated.referrals = [createBobbyReferral()]
+  } else {
+    migrated.referrals = value.referrals.map((referral) => {
+      if (!isRecord(referral)) return referral
+      const currentReferral =
+        referral.status === 'completed'
+          ? { ...referral, status: 'accepted' }
+          : referral
+
+      if (referral.id !== 'referral-bobby-shingles') return currentReferral
+
+      const updatedBobby: Record<string, unknown> = {
+        ...currentReferral,
+        minimumBalance: 100,
+        risk: 'Safe',
+        payout: 25,
+        payoutMax: 175,
+      }
+      return updatedBobby
+    })
+  }
+  if (typeof value.hasUnreadReferrals !== 'boolean') {
+    migrated.hasUnreadReferrals = true
+  }
+  if (typeof value.contactRefreshAt !== 'number') {
+    migrated.contactRefreshAt = migrationTime + contactRefreshInterval
+  }
+  if (typeof value.riskLevel !== 'number') migrated.riskLevel = 0
+  if (!Array.isArray(value.completedContactIds)) {
+    migrated.completedContactIds = []
+  }
+  if (
+    typeof value.bobbyReputationBonus !== 'number' ||
+    !Number.isFinite(value.bobbyReputationBonus) ||
+    value.bobbyReputationBonus < 0
+  ) {
+    migrated.bobbyReputationBonus = 0
+  }
 
   if (Array.isArray(value.sharkProspects)) {
     migrated.sharkProspects = value.sharkProspects.map((prospect) => {
-      if (
-        !isRecord(prospect) ||
-        prospect.interestRate === undefined ||
-        isValidInterestRate(prospect.interestRate)
-      ) {
+      if (!isRecord(prospect)) {
         return prospect
       }
 
-      repairedOfferRates = true
       const compatibleProspect = { ...prospect }
-      delete compatibleProspect.interestRate
+      if (
+        isOneOf(sharkCustomerTypes, compatibleProspect.customerType) &&
+        typeof compatibleProspect.amount === 'number' &&
+        Number.isFinite(compatibleProspect.amount)
+      ) {
+        compatibleProspect.amount = Math.min(
+          compatibleProspect.amount,
+          sharkOfferRanges[compatibleProspect.customerType].max,
+        )
+      }
+
+      if (
+        compatibleProspect.interestRate !== undefined &&
+        !isValidInterestRate(compatibleProspect.interestRate)
+      ) {
+        repairedOfferRates = true
+        delete compatibleProspect.interestRate
+      }
       return compatibleProspect
     })
   }
@@ -1055,8 +1493,15 @@ function loadSavedGame(): SavedGameLoadResult {
       warning: null,
     }
   }
-  if (isRecord(parsed) && parsed.activeTab === 'Casino') {
-    parsed = { ...parsed, activeTab: 'Play the Odds' }
+  if (
+    isRecord(parsed) &&
+    (parsed.activeTab === 'Casino' || parsed.activeTab === 'Scams')
+  ) {
+    parsed = {
+      ...parsed,
+      activeTab:
+        parsed.activeTab === 'Casino' ? 'Play the Odds' : 'Get Rich Quick',
+    }
   }
   const migration = migrateSavedGameExtensions(parsed)
   parsed = migration.value
@@ -1892,6 +2337,14 @@ function ContactDropdown<T extends string>({
   )
 }
 
+function CompanyLogo() {
+  return (
+    <span className="company-logo" role="img" aria-label="Company logo">
+      Q
+    </span>
+  )
+}
+
 function App() {
   const [saveLoadResult] = useState(loadSavedGame)
   const savedGame = saveLoadResult.savedGame
@@ -1919,6 +2372,9 @@ function App() {
   const hasUnreadEmail = emailMessages.some(
     (email) => !seenEmailIds.includes(email.id),
   )
+  const [hasUnreadReferrals, setHasUnreadReferrals] = useState(
+    savedGame?.hasUnreadReferrals ?? true,
+  )
   const [selectedEmail, setSelectedEmail] = useState<EmailMessage>(
     emailMessages.find(
       (email) => email.id === savedGame?.selectedEmailId,
@@ -1941,6 +2397,10 @@ function App() {
     savedGame?.mongooseDebtRemaining ?? startingDebt,
   )
   const [isMongoosePaymentOpen, setIsMongoosePaymentOpen] = useState(false)
+  const [jobDialogBusiness, setJobDialogBusiness] = useState<string | null>(null)
+  const [bobbyGame, setBobbyGame] = useState<BobbyGame | null>(null)
+  const [bobbyBoardFeedback, setBobbyBoardFeedback] =
+    useState<BobbyBoardFeedback | null>(null)
   const [mongoosePaymentAmount, setMongoosePaymentAmount] = useState('0')
   const [mongoosePaymentError, setMongoosePaymentError] = useState('')
   const [isDevDialogOpen, setIsDevDialogOpen] = useState(false)
@@ -1961,6 +2421,25 @@ function App() {
   )
   const [sharkDeals, setSharkDeals] = useState<SharkDeal[]>(
     () => savedGame?.sharkDeals ?? [],
+  )
+  const [openMarket, setOpenMarket] = useState<ContactOpportunity[]>(
+    () => savedGame?.openMarket ?? createOpenMarket(),
+  )
+  const [referrals, setReferrals] = useState<ContactOpportunity[]>(
+    () => savedGame?.referrals ?? [createBobbyReferral()],
+  )
+  const [contactRefreshAt, setContactRefreshAt] = useState(
+    () => savedGame?.contactRefreshAt ?? Date.now() + contactRefreshInterval,
+  )
+  const [riskLevel, setRiskLevel] = useState(savedGame?.riskLevel ?? 0)
+  const [completedContactIds, setCompletedContactIds] = useState<string[]>(
+    () => savedGame?.completedContactIds ?? [],
+  )
+  const [bobbyReputationBonus, setBobbyReputationBonus] = useState(
+    () => savedGame?.bobbyReputationBonus ?? 0,
+  )
+  const [contactSection, setContactSection] = useState<'market' | 'referrals'>(
+    'market',
   )
   const [repaymentDealId, setRepaymentDealId] = useState<string | null>(null)
   const [repaymentAmount, setRepaymentAmount] = useState('0')
@@ -2001,8 +2480,29 @@ function App() {
   const pendingRequestLimitReached =
     pendingRequestCount >= maxPendingSharkRequests
   const activeSharkContacts = sharkDeals.filter((deal) => !deal.repaid)
+  const hasAcceptedBobbyWork = referrals.some(
+    (referral) =>
+      referral.id === 'referral-bobby-shingles' &&
+      (referral.status === 'accepted' || referral.status === 'completed'),
+  )
+  const reputation = getReputation(
+    bankBalance,
+    riskLevel,
+    completedContactIds.length,
+    hasAcceptedBobbyWork,
+    bobbyReputationBonus,
+  )
+  const contactOffers = contactSection === 'market' ? openMarket : referrals
+  const activeBusinessContacts = [...openMarket, ...referrals].filter(
+    (opportunity) =>
+      opportunity.status === 'pending' || opportunity.status === 'accepted',
+  )
+  const bobbyGameOver =
+    bobbyGame !== null &&
+    (bobbyGame.lives === 0 || bobbyGame.coinsCollected === bobbyCoinCount)
+  const homepageContacts = seenEmailIds.length > 0 ? contacts : []
   const contactEntries: ContactListEntry[] = [
-    ...contacts.map(
+    ...homepageContacts.map(
       (contact): ContactListEntry => ({
         id: `friend-${contact.name}`,
         name: contact.name,
@@ -2115,12 +2615,22 @@ function App() {
   }, [bankBalance])
 
   useEffect(() => {
+    if (bobbyBoardFeedback === null) return
+    const timeoutId = window.setTimeout(
+      () => setBobbyBoardFeedback(null),
+      2_000,
+    )
+    return () => window.clearTimeout(timeoutId)
+  }, [bobbyBoardFeedback])
+
+  useEffect(() => {
     if (!persistenceEnabled) return
 
     const savedState: SavedGame = {
       version: 1,
       activeTab,
       hasUnreadEmail,
+      hasUnreadReferrals,
       seenEmailIds,
       selectedEmailId: selectedEmail.id,
       alias,
@@ -2134,6 +2644,12 @@ function App() {
       waitingOnPendingReplies,
       marketState,
       sharkPatience,
+      openMarket,
+      referrals,
+      contactRefreshAt,
+      riskLevel,
+      completedContactIds,
+      bobbyReputationBonus,
     }
 
     let timeoutId: number | undefined
@@ -2161,6 +2677,7 @@ function App() {
     aliasCreated,
     bankBalance,
     hasUnreadEmail,
+    hasUnreadReferrals,
     marketState,
     mongooseDebtRemaining,
     persistenceEnabled,
@@ -2173,6 +2690,12 @@ function App() {
     sharkRefreshDue,
     storageError,
     waitingOnPendingReplies,
+    openMarket,
+    referrals,
+    contactRefreshAt,
+    riskLevel,
+    completedContactIds,
+    bobbyReputationBonus,
   ])
 
   useEffect(() => {
@@ -2248,6 +2771,70 @@ function App() {
     )
     return () => window.clearTimeout(timeoutId)
   }, [sharkRefreshAt])
+
+  useEffect(() => {
+    const pending = [
+      ...openMarket.map((opportunity) => ({ opportunity, source: 'market' as const })),
+      ...referrals.map((opportunity) => ({ opportunity, source: 'referral' as const })),
+    ].filter(
+      (
+        entry,
+      ): entry is typeof entry & {
+        opportunity: ContactOpportunity & {
+          resolveAt: number
+          acceptanceChanceAtRequest: number
+        }
+      } =>
+        entry.opportunity.status === 'pending' &&
+        entry.opportunity.resolveAt !== undefined &&
+        entry.opportunity.acceptanceChanceAtRequest !== undefined,
+    )
+    const timeoutIds = pending.map(({ opportunity, source }) =>
+      window.setTimeout(() => {
+        const status: ContactOpportunityStatus =
+          Math.random() * 100 < opportunity.acceptanceChanceAtRequest
+            ? 'accepted'
+            : 'declined'
+        const update = (current: ContactOpportunity[]) =>
+          current.map((item) =>
+            item.id === opportunity.id
+              ? {
+                  ...item,
+                  status,
+                  resolveAt: undefined,
+                  acceptanceChanceAtRequest: undefined,
+                }
+              : item,
+          )
+        if (source === 'market') setOpenMarket(update)
+        else setReferrals(update)
+      }, Math.max(0, opportunity.resolveAt - Date.now())),
+    )
+
+    return () => timeoutIds.forEach((timeoutId) => window.clearTimeout(timeoutId))
+  }, [openMarket, referrals])
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setOpenMarket((current) => {
+        const retained = current.filter(
+          (opportunity) =>
+            opportunity.status === 'pending' ||
+            opportunity.status === 'accepted',
+        )
+        return [
+          ...retained,
+          ...createOpenMarket().slice(
+            0,
+            Math.max(0, openMarketContactCount - retained.length),
+          ),
+        ]
+      })
+      setContactRefreshAt(Date.now() + contactRefreshInterval)
+    }, Math.max(0, contactRefreshAt - Date.now()))
+
+    return () => window.clearTimeout(timeoutId)
+  }, [contactRefreshAt])
 
   useEffect(() => {
     if (!sharkRefreshDue) return
@@ -2330,6 +2917,150 @@ function App() {
           : item,
       )
     })
+  }
+
+  function contactOpportunity(opportunity: ContactOpportunity) {
+    const source = opportunity.referredBy ? referrals : openMarket
+    const setter = opportunity.referredBy ? setReferrals : setOpenMarket
+    const aboveRequirements =
+      reputation >= opportunity.minimumReputation &&
+      bankBalance >= opportunity.minimumBalance
+    if (
+      (opportunity.status !== 'available' &&
+        opportunity.status !== 'declined') ||
+      !aboveRequirements
+    ) {
+      return
+    }
+
+    const reputationBonus = Math.min(
+      16,
+      Math.max(0, reputation - opportunity.minimumReputation) * 0.5,
+    )
+    const financialBonus =
+      opportunity.minimumBalance > 0
+        ? Math.min(
+            18,
+            Math.log10(bankBalance / opportunity.minimumBalance) * 8,
+          )
+        : 0
+    const baseChance = opportunity.referredBy ? 72 : 28
+    const acceptanceChanceAtRequest = Math.max(
+      10,
+      Math.min(95, baseChance + reputationBonus + financialBonus),
+    )
+    const currentOpportunity = source.find((item) => item.id === opportunity.id)
+    if (
+      currentOpportunity?.status !== 'available' &&
+      currentOpportunity?.status !== 'declined'
+    ) {
+      return
+    }
+
+    setter((current) =>
+      current.map((item) =>
+        item.id === opportunity.id
+          ? {
+              ...item,
+              status: 'pending',
+              resolveAt: Date.now() + 8_000,
+              acceptanceChanceAtRequest,
+            }
+          : item,
+      ),
+    )
+  }
+
+  function openContactJob(opportunity: ContactOpportunity) {
+    const source = opportunity.referredBy ? referrals : openMarket
+    if (
+      opportunity.status !== 'accepted' ||
+      !source.some((item) => item.id === opportunity.id && item.status === 'accepted')
+    ) {
+      return
+    }
+
+    const balance = bankBalanceRef.current
+    const jobCost = getContactJobCost(opportunity)
+    if (balance < jobCost) return
+
+    const remainingBalance =
+      Math.round((balance - jobCost) * 100) / 100
+    bankBalanceRef.current = remainingBalance
+    setBankBalance(remainingBalance)
+    setJobDialogBusiness(opportunity.business)
+    setBobbyGame(
+      opportunity.id === 'referral-bobby-shingles' ? createBobbyGame() : null,
+    )
+    setBobbyBoardFeedback(null)
+  }
+
+  function handleBobbyTileClick(index: number) {
+    const game = bobbyGame
+    if (
+      game === null ||
+      game.lives === 0 ||
+      game.coinsCollected === bobbyCoinCount
+    ) {
+      return
+    }
+
+    const tile = game.tiles[index]
+    if (tile === undefined || tile.revealed) return
+
+    const tiles = [...game.tiles]
+    tiles[index] = { ...tile, revealed: true }
+    if (tile.kind === 'coin') {
+      const coinsCollected = game.coinsCollected + 1
+      setBobbyGame({ ...game, tiles, coinsCollected })
+      setBobbyBoardFeedback((current) => ({
+        kind: 'coin',
+        sequence: (current?.sequence ?? 0) + 1,
+      }))
+    } else if (tile.kind === 'bomb') {
+      setBobbyGame({ ...game, tiles, lives: game.lives - 1 })
+      setBobbyBoardFeedback((current) => ({
+        kind: 'bomb',
+        sequence: (current?.sequence ?? 0) + 1,
+      }))
+    } else {
+      const clue = getBobbyClue(index, game.tiles)
+      tiles[index] = { ...tile, revealed: true, ...clue }
+      setBobbyGame({ ...game, tiles })
+    }
+  }
+
+  function closeJobDialog() {
+    setJobDialogBusiness(null)
+    setBobbyGame(null)
+    setBobbyBoardFeedback(null)
+  }
+
+  function finishBobbyGame() {
+    if (bobbyGame && bobbyGame.lives > 0) {
+      const earnings = bobbyGame.coinsCollected * bobbyCoinReward
+      const balance =
+        Math.round((bankBalanceRef.current + earnings) * 100) / 100
+      bankBalanceRef.current = balance
+      setBankBalance(balance)
+      if (earnings >= 100) {
+        setBobbyReputationBonus((current) =>
+          Math.round((current + 0.1) * 10) / 10,
+        )
+      }
+    }
+    closeJobDialog()
+  }
+
+  function deleteReferral(opportunityId: string) {
+    setReferrals((current) =>
+      current.filter(
+        (opportunity) =>
+          opportunity.id !== opportunityId ||
+          opportunity.status === 'pending' ||
+          opportunity.status === 'accepted',
+      ),
+    )
   }
 
   function openRepaymentDialog(dealId: string) {
@@ -2515,6 +3246,7 @@ function App() {
     setIsStockMarketOpen(false)
     setContactSort('newest')
     setContactFilter('All')
+    setContactSection('market')
     setMarketFilter('all')
     setMarketSort('descending')
     setSeenEmailIds([])
@@ -2540,6 +3272,13 @@ function App() {
     setSharkRefreshAt(Date.now() + sharkRefreshInterval)
     setSharkRefreshDue(false)
     setWaitingOnPendingReplies(false)
+    setOpenMarket(createOpenMarket())
+    setReferrals([createBobbyReferral()])
+    setHasUnreadReferrals(true)
+    setContactRefreshAt(Date.now() + contactRefreshInterval)
+    setRiskLevel(0)
+    setCompletedContactIds([])
+    setBobbyReputationBonus(0)
     setCurrentTime(Date.now())
     setDevCashInput(startingCash.toFixed(2))
     setDevError('')
@@ -2708,7 +3447,7 @@ function App() {
                     <h3 id="contacts-title">Contacts</h3>
                   </div>
                   <span className="contact-count">
-                    {contacts.length + activeSharkContacts.length}
+                    {homepageContacts.length + activeSharkContacts.length}
                   </span>
                 </div>
                 <div className="contact-controls">
@@ -2738,7 +3477,9 @@ function App() {
                 <ul className="contact-list">
                   {sortedContactEntries.length === 0 ? (
                     <li className="contact-empty">
-                      No contacts match this relationship type.
+                      {contactEntries.length === 0
+                        ? 'No contacts yet. Check your email for new contacts.'
+                        : 'No contacts match this relationship type.'}
                     </li>
                   ) : (
                     sortedContactEntries.map((contact) => (
@@ -3007,11 +3748,89 @@ function App() {
               })}
             </div>
           </section>
-        ) : activeTab === 'Scams' ? (
-          <section className="coming-soon-card" aria-labelledby="scams-title">
-            <p className="section-kicker">SCAMS</p>
-            <h2 id="scams-title">No scams available yet</h2>
-            <p>Reach out to some of your contacts to find scams you can use.</p>
+        ) : activeTab === 'Get Rich Quick' ? (
+          <section
+            className="contacts-market-page"
+            aria-labelledby="get-rich-quick-title"
+          >
+            <header className="contacts-market-header">
+              <div>
+                <p className="section-kicker">YOUR CONTACT NETWORK</p>
+                <h2 id="get-rich-quick-title">Get Rich Quick</h2>
+                <p>
+                  Work with the businesses you have connected with through your
+                  contacts.
+                </p>
+              </div>
+            </header>
+            <div className="contact-opportunity-grid get-rich-quick-list">
+              {activeBusinessContacts.length === 0 ? (
+                <p className="contact-market-empty">
+                  No businesses yet. Contact someone through Contacts to get
+                  started.
+                </p>
+              ) : (
+                activeBusinessContacts.map((opportunity) => (
+                  <article
+                    className={`contact-opportunity get-rich-quick-business risk-${opportunity.risk
+                      .toLowerCase()
+                      .replace(' ', '-')}`}
+                    key={opportunity.id}
+                  >
+                    <CompanyLogo />
+                    <div className="get-rich-quick-company">
+                      <div>
+                        <h3>{opportunity.business}</h3>
+                        <p>{opportunity.name}</p>
+                        <div className="contact-opportunity-tags">
+                          <span className="risk-tag">{opportunity.risk}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="get-rich-quick-business-info">
+                      <dl className="opportunity-details get-rich-quick-details">
+                        <div>
+                          <dt>Estimated profit per job</dt>
+                          <dd>
+                            {formatCurrency(opportunity.payout)}
+                            {opportunity.payoutMax !== undefined &&
+                              ` - ${formatCurrency(opportunity.payoutMax)}`}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>Cost to work</dt>
+                          <dd>{formatCurrency(getContactJobCost(opportunity))}</dd>
+                        </div>
+                      </dl>
+                    </div>
+                    <div className="get-rich-quick-actions">
+                      {opportunity.status === 'pending' && (
+                        <p className="contact-job-result">
+                          Waiting for contact response.
+                        </p>
+                      )}
+                      {opportunity.status === 'accepted' &&
+                        bankBalance < getContactJobCost(opportunity) && (
+                          <p className="contact-job-result">
+                            Need {formatCurrency(getContactJobCost(opportunity))} to work.
+                          </p>
+                        )}
+                      <button
+                        className="contact-job-action"
+                        type="button"
+                        disabled={
+                          opportunity.status !== 'accepted' ||
+                          bankBalance < getContactJobCost(opportunity)
+                        }
+                        onClick={() => openContactJob(opportunity)}
+                      >
+                        Work
+                      </button>
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
           </section>
         ) : activeTab === 'Sharks' ? (
           <section className="sharks-page" aria-label="Shark offers">
@@ -3117,7 +3936,7 @@ function App() {
 
                     <dl className="shark-details">
                       <div>
-                        <dt>Customer type</dt>
+                        <dt>Client Status</dt>
                         <dd>{prospect.customerType}</dd>
                       </div>
                       <div>
@@ -3219,6 +4038,215 @@ function App() {
               </section>
             )}
           </section>
+        ) : activeTab === 'Contacts' ? (
+          <section className="contacts-market-page" aria-labelledby="contacts-market-title">
+            <header className="contacts-market-header">
+              <div>
+                <p className="section-kicker">LOCAL WORK & WORD OF MOUTH</p>
+                <h2 id="contacts-market-title">Contact Network</h2>
+                <p>
+                  Pick up a job, earn a payout, and build your reputation.
+                  Contacts may take a few seconds to decide whether to work
+                  with you.
+                </p>
+              </div>
+              <div className="contact-market-refresh" aria-live="polite">
+                Open Market refreshes in{' '}
+                <strong>
+                  {formatCountdown(
+                    Math.ceil(Math.max(0, contactRefreshAt - currentTime) / 1000),
+                  )}
+                </strong>
+              </div>
+            </header>
+
+            <div className="contact-standing">
+              <article>
+                <span>Reputation</span>
+                <strong>{reputation.toFixed(1)}%</strong>
+                <small>
+                  Based on your bank balance, risk level, and{' '}
+                  {completedContactIds.length} credible contact
+                  {completedContactIds.length === 1 ? '' : 's'}.
+                </small>
+              </article>
+              <article>
+                <span>Risk level</span>
+                <strong>{riskLevel.toFixed(0)}%</strong>
+                <small>
+                  High-risk jobs raise exposure; philanthropic work can lower
+                  it.
+                </small>
+              </article>
+              <article>
+                <span>Bank account</span>
+                <strong>{formatCurrency(bankBalance)}</strong>
+                <small>Higher balances improve acceptance odds.</small>
+              </article>
+            </div>
+
+            <div className="contact-market-tabs" role="tablist" aria-label="Contact opportunities">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={contactSection === 'market'}
+                className={contactSection === 'market' ? 'selected' : ''}
+                onClick={() => setContactSection('market')}
+              >
+                Open Market
+                <span>{openMarket.filter((item) => item.status === 'available').length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={contactSection === 'referrals'}
+                aria-label={
+                  hasUnreadReferrals ? 'Referrals, unread' : 'Referrals'
+                }
+                className={contactSection === 'referrals' ? 'selected' : ''}
+                onClick={() => {
+                  setContactSection('referrals')
+                  setHasUnreadReferrals(false)
+                }}
+              >
+                Referrals
+                <span>{referrals.length}</span>
+                {hasUnreadReferrals && (
+                  <span className="unread-dot" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+
+            <div className="contact-opportunity-grid">
+              {contactOffers.length === 0 ? (
+                <p className="contact-market-empty">
+                  No referrals yet. Complete jobs and contacts may send someone
+                  your way.
+                </p>
+              ) : (
+                contactOffers.map((opportunity) => {
+                  const meetsReputation =
+                    reputation >= opportunity.minimumReputation
+                  const meetsBalance = bankBalance >= opportunity.minimumBalance
+                  const qualified = meetsReputation && meetsBalance
+                  const secondsLeft = opportunity.resolveAt
+                    ? Math.max(
+                        1,
+                        Math.ceil((opportunity.resolveAt - currentTime) / 1000),
+                      )
+                    : 0
+                  const canDeleteReferral =
+                    contactSection === 'referrals' &&
+                    opportunity.status !== 'pending' &&
+                    opportunity.status !== 'accepted'
+
+                  return (
+                    <article
+                      className={`contact-opportunity risk-${opportunity.risk
+                        .toLowerCase()
+                        .replace(' ', '-')}`}
+                      key={opportunity.id}
+                    >
+                      <div className="contact-opportunity-heading">
+                        <CompanyLogo />
+                        <div>
+                          <h3>{opportunity.name}</h3>
+                          <p>{opportunity.business}</p>
+                        </div>
+                        {canDeleteReferral && (
+                          <button
+                            className="remove-referral"
+                            type="button"
+                            aria-label={`Remove referral from ${opportunity.name}`}
+                            onClick={() => deleteReferral(opportunity.id)}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="contact-opportunity-tags">
+                        <span className="risk-tag">{opportunity.risk}</span>
+                        {opportunity.referredBy && (
+                          <span className="referral-tag">
+                            Referred by {opportunity.referredBy}
+                          </span>
+                        )}
+                      </div>
+
+                      <dl className="opportunity-details">
+                        <div>
+                          <dt>Profit per Job</dt>
+                          <dd>
+                            {formatCurrency(opportunity.payout)}
+                            {opportunity.payoutMax !== undefined &&
+                              ` - ${formatCurrency(opportunity.payoutMax)}`}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>Minimum reputation</dt>
+                          <dd>{opportunity.minimumReputation}%</dd>
+                        </div>
+                        <div>
+                          <dt>Minimum bank balance</dt>
+                          <dd>{formatCurrency(opportunity.minimumBalance)}</dd>
+                        </div>
+                        <div>
+                          <dt>Cost to work</dt>
+                          <dd>{formatCurrency(getContactJobCost(opportunity))}</dd>
+                        </div>
+                      </dl>
+
+                      <p className={`opportunity-qualification${qualified ? ' qualified' : ''}`}>
+                        {!meetsReputation
+                          ? `Needs ${opportunity.minimumReputation}% reputation`
+                          : !meetsBalance
+                            ? `Needs ${formatCurrency(opportunity.minimumBalance)} in your account`
+                            : 'You meet the requirements'}
+                      </p>
+
+                      {opportunity.status === 'pending' ? (
+                        <button className="contact-job-action" type="button" disabled>
+                          Waiting for reply · {formatCountdown(secondsLeft)}
+                        </button>
+                      ) : opportunity.status === 'accepted' ? (
+                        <p className="contact-job-result completed" role="status">
+                          Ready to work in Get Rich Quick.
+                        </p>
+                      ) : opportunity.status === 'completed' ? (
+                        <p className="contact-job-result completed" role="status">
+                          Job complete · {formatCurrency(opportunity.payout)} earned
+                        </p>
+                      ) : (
+                        <>
+                          {opportunity.status === 'declined' && (
+                            <p className="contact-job-result declined" role="status">
+                              They passed on the last request. You can try again.
+                            </p>
+                          )}
+                          <button
+                            className="contact-job-action"
+                            type="button"
+                            disabled={!qualified}
+                            onClick={() => contactOpportunity(opportunity)}
+                          >
+                            {!qualified
+                              ? 'Requirements not met'
+                              : opportunity.status === 'declined'
+                                ? 'Contact again'
+                                : 'Contact'}
+                          </button>
+                          <small className="acceptance-note">
+                            Referrals are more likely to accept than open-market requests.
+                          </small>
+                        </>
+                      )}
+                    </article>
+                  )
+                })
+              )}
+            </div>
+          </section>
         ) : (
           <section className="coming-soon-card" aria-live="polite">
             <p className="section-kicker">MARTINGALE</p>
@@ -3227,6 +4255,183 @@ function App() {
           </section>
         )}
       </main>
+      {jobDialogBusiness !== null && (
+        <div className="repayment-backdrop">
+          <section
+            className={`repayment-dialog job-dialog${bobbyGame ? ' bobby-game-dialog' : ''}`}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Work on ${jobDialogBusiness}`}
+          >
+            {!bobbyGame && (
+              <button
+                className="repayment-close"
+                type="button"
+                aria-label="Close job window"
+                onClick={closeJobDialog}
+              >
+                ×
+              </button>
+            )}
+            {bobbyGame && (
+              <div className="bobby-minigame">
+                <header className="bobby-game-heading">
+                  <p className="card-kicker">QUECOIN MINING OPERATION</p>
+                  <h2>Coin Sweep</h2>
+                </header>
+                <p className="bobby-game-instructions">
+                  Find all {bobbyCoinCount} Q coins and avoid the malware. Each
+                  coin is worth {formatCurrency(bobbyCoinReward)}. Arrows point
+                  toward the nearest remaining coin, and brighter arrows mean
+                  it is closer. You have {bobbyStartingLives} lives. Finish
+                  anytime to take your earnings and leave; lose both lives and
+                  you forfeit all collected coins.
+                </p>
+                <div className="bobby-game-stats" aria-live="polite">
+                  <div>
+                    <span>Earnings</span>
+                    <strong className="bobby-earnings">
+                      {formatCurrency(
+                        bobbyGame.lives > 0
+                          ? bobbyGame.coinsCollected * bobbyCoinReward
+                          : 0,
+                      )}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Lives</span>
+                    <div
+                      className="bobby-life-icons"
+                      role="img"
+                      aria-label={`${bobbyGame.lives} of ${bobbyStartingLives} lives remaining`}
+                    >
+                      {Array.from({ length: bobbyStartingLives }, (_value, index) => (
+                        <svg
+                          className={`bobby-heart${index < bobbyGame.lives ? ' filled' : ' vacant'}`}
+                          key={index}
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z" />
+                        </svg>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <span>Coins</span>
+                    <div
+                      className="bobby-coin-indicators"
+                      role="img"
+                      aria-label={`${bobbyGame.coinsCollected} of ${bobbyCoinCount} coins collected`}
+                    >
+                      {Array.from({ length: bobbyCoinCount }, (_value, index) => (
+                        <span
+                          className={`bobby-coin-indicator${index < bobbyGame.coinsCollected ? ' collected' : ''}`}
+                          key={index}
+                          aria-hidden="true"
+                        >
+                          {index < bobbyGame.coinsCollected ? 'Q' : ''}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div
+                  key={bobbyBoardFeedback?.sequence ?? 0}
+                  className={`bobby-minigame-board${
+                    bobbyBoardFeedback
+                      ? ` bobby-feedback-${bobbyBoardFeedback.kind}`
+                      : ''
+                  }`}
+                  aria-label="Four by four coin sweep board"
+                  role="group"
+                >
+                  {bobbyGame.tiles.map((tile, index) => {
+                    const row = Math.floor(index / bobbyGridSize) + 1
+                    const column = (index % bobbyGridSize) + 1
+                    const clueClass =
+                      tile.direction && tile.distance
+                        ? ` bobby-clue-distance-${tile.distance}`
+                        : ''
+                    return (
+                      <button
+                        className={`bobby-tile${
+                          tile.revealed ? ` bobby-tile-${tile.kind}` : ''
+                        }${clueClass}`}
+                        key={index}
+                        type="button"
+                        disabled={tile.revealed || bobbyGameOver}
+                        aria-label={
+                          !tile.revealed
+                            ? `Reveal row ${row}, column ${column}`
+                            : tile.kind === 'coin'
+                              ? 'Q coin collected'
+                              : tile.kind === 'bomb'
+                                ? 'Malware'
+                                : `Arrow ${tile.direction ?? ''}, distance ${tile.distance ?? ''}`
+                        }
+                        onClick={() => handleBobbyTileClick(index)}
+                      >
+                        {!tile.revealed ? (
+                          <svg
+                            className="bobby-pickaxe"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path
+                              className="bobby-pickaxe-handle"
+                              d="M12 12 7 21.5"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeLinecap="round"
+                              strokeWidth="3"
+                            />
+                            <path
+                              className="bobby-pickaxe-head"
+                              d="M7 15 Q12 9 17 15"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeLinecap="round"
+                              strokeWidth="2.8"
+                              transform="rotate(28 12 12)"
+                            />
+                          </svg>
+                        ) : tile.kind === 'coin' ? (
+                          <span className="bobby-coin" aria-hidden="true">
+                            Q
+                          </span>
+                        ) : tile.kind === 'bomb' ? (
+                          <span aria-hidden="true">✹</span>
+                        ) : tile.direction ? (
+                          <span className="bobby-arrow" aria-hidden="true">
+                            {bobbyArrowSymbols[tile.direction]}
+                          </span>
+                        ) : null}
+                      </button>
+                    )
+                  })}
+                </div>
+                <p className="bobby-game-status" role="status" aria-live="polite">
+                  {bobbyGameOver
+                    ? bobbyGame.coinsCollected === bobbyCoinCount
+                      ? 'All four coins collected! Finish to take your earnings.'
+                      : 'Out of lives. Your collected coins are forfeited.'
+                    : 'Find the coins before you run out of lives.'}
+                </p>
+                <button
+                  className="bobby-finish-button"
+                  type="button"
+                  onClick={finishBobbyGame}
+                >
+                  Finish
+                  {bobbyGame.lives > 0 &&
+                    ` · Take ${formatCurrency(bobbyGame.coinsCollected * bobbyCoinReward)}`}
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
       {isMongoosePaymentOpen && (
         <div
           className="repayment-backdrop"
