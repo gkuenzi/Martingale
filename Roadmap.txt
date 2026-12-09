@@ -1,0 +1,47 @@
+Game Ideas:
+    - Gon' Phishing
+        - You are given a bunch of information about a worker(fname, lname, role, age, etc.)
+        - You need to fish and find the fish labeled at as these items
+        - the more correct fish you catch, the more trusting your email is
+        - If you get someone to click your link, you enter hack mode
+        - In hack mode, pixel fish jump up, you must catch the fish and put them in the correctly 
+        colored barrels. This is timed
+        - You miss fish, you lose money, you put fish in the wrong barrel you lose money.
+    - Identity Theft
+        - You are given a first and last name
+        - You are also given a machine that spins like a slot machine of letters
+        - Slots start blank, from left to right a slot will spin with letters on it. When you press space,
+        you will stop on the letter closest to the front. You want to get as many letters as you can, the
+        catch is the letters aren't in order, and there can be repeat letters. The more letters in the
+        name you get, the more likely you are to steal their Identity
+        - Example: Linda Johnson => One slot may have an L and an A, but a future slot may only have an L,
+        so you never know if you're choosing the right name. All names are randomly generated and wont be 
+        in total longer than 10 letters. You have 60 seconds to get it, and each slot wheel has 4 letters on it
+        - If you successfully steal, a bank account will pop up, transferring money offshore
+        - While the transfer is happening, You have a security System bar slowing increasing(1% every .5 seconds),
+        to the left of it will be one of those games that is a circle witha dot that rotates around 
+        the circle and you must press spacebar when its within the glowing section of the 
+        circle. if you get it, the ball goes the other way The more you do, the smaller that section 
+        becomes and the faster it spins. If you miss, the rate of Security System doubles(expontentially). The game ends when
+        either the bank account transfer hits 100% or the security hits 100. The bank transfer moves at 
+        1% every .3 seconds, but does not increase or decrease.
+        - Bank accounts can range from $1000 to $5000. It says somewhere on the bank account the name of the 
+        person and the total amount of money in the bank account. As the percentage goes up, show another
+        value indicating the current earnings. You can choose to opt out early, by clicking Leave.
+        If you hit 100% security, your threat goes up 3%. If you opt out before 90%, you only go up 1%. Make sure
+        That threat information is listed on the contact info in the get rich quick tab. 
+        After it is over, show a box telling you your earnings and a collect button.
+        
+    - Swat Roulette
+        - Like russian roulette, but your playing with your risk level
+    - Call Center
+        - Hire scam callers
+        - pay them up front, come back for your earnings
+        - Sometimes they make money, sometimes they lose it
+    - Crypto Rug Pull
+        - Invest a small amount into some randome shit coin
+        - pay the advertising
+        - pull out when its high
+        - up and downs are random, but the likeyhood of going up every given period goes up the more 
+        advertising you do
+    
