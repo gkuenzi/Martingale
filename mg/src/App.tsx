@@ -1304,6 +1304,15 @@ const originalRecipientEmailIds = new Set([
   'mongoose-payment-notice',
 ])
 
+function requiresOpeningToMarkRead(email: EmailMessage) {
+  const sender = email.sender.trim().toLowerCase()
+  return sender === 'jabstep' || sender === 'mongoose co.'
+}
+
+function isProtectedEmail(email: EmailMessage) {
+  return originalRecipientEmailIds.has(email.id) || requiresOpeningToMarkRead(email)
+}
+
 function isReplyEmail(value: unknown): value is EmailMessage {
   return (
     isRecord(value) &&
@@ -4480,6 +4489,7 @@ function App() {
     () => savedGame?.contactReplyEmails ?? [],
   )
   const emailMessages = [...contactReplyEmails, ...startingEmails]
+  const canClearInbox = contactReplyEmails.some((email) => !isProtectedEmail(email))
   const [seenEmailIds, setSeenEmailIds] = useState<string[]>(
     () =>
       savedGame?.seenEmailIds ??
@@ -5750,6 +5760,32 @@ function App() {
     )
   }
 
+  function clearInbox() {
+    const removedIds = new Set(
+      contactReplyEmails.filter((email) => !isProtectedEmail(email)).map((email) => email.id),
+    )
+    setContactReplyEmails((current) => current.filter((email) => !removedIds.has(email.id)))
+    setSeenEmailIds((current) =>
+      current.filter((id) => !removedIds.has(id)),
+    )
+    setHasUnreadEmail(false)
+    if (removedIds.has(selectedEmail.id)) {
+      setSelectedEmailId(firstEmail.id)
+      setOpenedUnreadEmail(false)
+    }
+  }
+
+  function markInboxAsRead() {
+    setSeenEmailIds((current) => [
+      ...new Set([
+        ...current,
+        ...emailMessages.filter((email) => !requiresOpeningToMarkRead(email)).map((email) => email.id),
+      ]),
+    ])
+    if (!requiresOpeningToMarkRead(selectedEmail)) setOpenedUnreadEmail(false)
+    setHasUnreadEmail(false)
+  }
+
   const replyRecipient = alias.trim() || 'Anonymous User'
 
   if (isStockMarketOpen) {
@@ -5866,7 +5902,7 @@ function App() {
                   setMarketState((current) => refreshMarketQuotes(current))
                 }
                 if (tab === 'Email') setHasUnreadEmail(false)
-                if (tab === 'Email' && activeTab !== 'Email') {
+                if (tab === 'Email' && activeTab !== 'Email' && !requiresOpeningToMarkRead(selectedEmail)) {
                   openInboxEmail(selectedEmail.id)
                 } else if (tab !== 'Email') {
                   setOpenedUnreadEmail(false)
@@ -6120,7 +6156,20 @@ function App() {
                 <p className="mail-kicker">MAILBOX</p>
                 <h2>Inbox</h2>
               </div>
-              <span className="mail-total">{emailMessages.length} messages</span>
+              <div className="mail-toolbar-actions">
+                <span className="mail-total">{emailMessages.length} messages</span>
+                <button className="repayment-cancel" type="button" onClick={markInboxAsRead}>
+                  Mark all as read
+                </button>
+                <button
+                  className="repayment-cancel"
+                  type="button"
+                  onClick={clearInbox}
+                  disabled={!canClearInbox}
+                >
+                  Clear inbox
+                </button>
+              </div>
             </header>
 
             <div className="mail-layout">
@@ -6148,7 +6197,12 @@ function App() {
                         </span>
                         <span className="mail-item-content">
                           <span className="mail-item-topline">
-                            <span className="mail-sender">{email.sender}</span>
+                            <span className="mail-sender-name">
+                              <span className="mail-sender">{email.sender}</span>
+                              {isProtectedEmail(email) && (
+                                <span className="mail-protected-flag" role="img" aria-label="Flagged mail">⚑</span>
+                              )}
+                            </span>
                             <span className="mail-date">{email.date}</span>
                           </span>
                           <strong className="mail-subject">{email.subject}</strong>
@@ -6164,7 +6218,7 @@ function App() {
               <article className="mail-reader" aria-live="polite">
                 <div className="reader-toolbar">
                   <div className="reader-toolbar-actions">
-                    {originalRecipientEmailIds.has(selectedEmail.id) ? (
+                    {isProtectedEmail(selectedEmail) ? (
                       <span>INBOX / MESSAGE</span>
                     ) : (
                       <button
@@ -6177,7 +6231,8 @@ function App() {
                           setSeenEmailIds((current) =>
                             current.filter((id) => id !== selectedEmail.id),
                           )
-                          openInboxEmail(firstEmail.id)
+                          setSelectedEmailId(firstEmail.id)
+                          setOpenedUnreadEmail(false)
                         }}
                       >
                         Delete email
