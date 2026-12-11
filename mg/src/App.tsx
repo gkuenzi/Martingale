@@ -28,7 +28,7 @@ const rouletteRedNumbers = new Set([
 const roulettePlaceholderHistory = [17, 0, 23, 8, 31, 14, 5, 26, 11, 34]
 const rouletteChipValues = [1, 5, 10, 25, 100, 500]
 const rouletteSpinDuration = 21_600
-const rouletteBallDuration = 20_300
+const rouletteBallSettleDuration = 1_000
 type Tab = (typeof tabs)[number]
 type OddsOption = (typeof oddsOptions)[number]
 type ContactType = 'Friend' | 'Shark'
@@ -70,7 +70,7 @@ const standardContactJobCost = 25
 const bobbyContactJobCost = 50
 const idThftDraftId = 'draft-id-thft'
 const identityTheftLetterCycleMs = 145
-const identityFailureGlowDuration = 500
+const identityFailureGlowDuration = 1_000
 const identityTimingHitBuffer = 5
 const identityInitialTimingWindow = 52
 const identityInitialSpinSpeed = 175
@@ -291,6 +291,7 @@ type ContactOpportunity = {
   jobCost?: number
   portrait: PortraitPalette
   referredBy?: string
+  pastWork?: boolean
   status: ContactOpportunityStatus
   resolveAt?: number
   acceptanceChanceAtRequest?: number
@@ -777,8 +778,8 @@ function createBobbyReferral(): ContactOpportunity {
     risk: 'Safe',
     minimumReputation: 1,
     minimumBalance: 0,
-    payout: 25,
-    payoutMax: 175,
+    payout: 50,
+    payoutMax: 200,
     portrait: {
       background: '#202b30',
       hair: '#24201c',
@@ -800,12 +801,11 @@ function createIdThftDraft(): ContactOpportunity {
     id: idThftDraftId,
     name: 'ID THFT',
     business: 'Identity Theft',
-    risk: 'Safe',
-    riskPercentage: 5,
+    risk: 'Questionable',
     minimumReputation: 1,
     minimumBalance: 0,
-    payout: 1_000,
-    payoutMax: 2_000,
+    payout: 300,
+    payoutMax: 1_000,
     jobCost: 200,
     portrait: createSharkPortrait(),
     status: 'available',
@@ -941,6 +941,48 @@ function getContactJobCost(opportunity: ContactOpportunity) {
   )
 }
 
+function getContactInitialRisk(opportunity: ContactOpportunity) {
+  return opportunity.id === idThftDraftId ? 5 : (opportunity.riskPercentage ?? 0)
+}
+
+const contactNumericFields = [
+  {
+    key: 'minimumBalance',
+    label: 'Minimum bank balance',
+    limitLabel: 'Bank balance requirement at most ($)',
+    getValue: (opportunity: ContactOpportunity) => opportunity.minimumBalance,
+  },
+  {
+    key: 'minimumReputation',
+    label: 'Minimum reputation',
+    limitLabel: 'Reputation requirement at most (%)',
+    getValue: (opportunity: ContactOpportunity) => opportunity.minimumReputation,
+  },
+  {
+    key: 'initialRisk',
+    label: 'Initial risk',
+    limitLabel: 'Initial risk at most (%)',
+    getValue: getContactInitialRisk,
+  },
+  {
+    key: 'jobCost',
+    label: 'Cost to work',
+    limitLabel: 'Cost to work at most ($)',
+    getValue: getContactJobCost,
+  },
+] as const
+
+const contactSortFields = [
+  {
+    key: 'risk',
+    label: 'Risk type',
+    getValue: (opportunity: ContactOpportunity) => -contactRisks.indexOf(opportunity.risk),
+  },
+  ...contactNumericFields,
+] as const
+
+type ContactNumericField = (typeof contactNumericFields)[number]['key']
+
 function getWorkInformation(opportunityId: string): string[] | null {
   if (opportunityId === idThftDraftId) {
     return [
@@ -952,7 +994,7 @@ function getWorkInformation(opportunityId: string): string[] | null {
 
   if (opportunityId === 'referral-bobby-shingles') {
     return [
-      'Reveal the 4×4 board to find four Q coins and avoid malware. You have two lives, and the arrows point toward the nearest remaining coin.',
+      'Reveal the 4×4 board to find four Q coins and avoid malware. You have two lives, and the arrows point toward the nearest coin, including coins you’ve already found.',
       'Each coin is worth $50. Finish any time to collect your earnings; if you lose both lives, you forfeit the coins you found.',
     ]
   }
@@ -966,50 +1008,31 @@ function getContactRiskLabel(opportunity: ContactOpportunity) {
     : `Risk ${opportunity.riskPercentage}%`
 }
 
-function getBobbyDistance(firstIndex: number, secondIndex: number) {
-  const firstRow = Math.floor(firstIndex / bobbyGridSize)
-  const firstColumn = firstIndex % bobbyGridSize
-  const secondRow = Math.floor(secondIndex / bobbyGridSize)
-  const secondColumn = secondIndex % bobbyGridSize
-  return (
-    Math.abs(firstRow - secondRow) + Math.abs(firstColumn - secondColumn)
-  )
+function getBobbyOffset(sourceIndex: number, targetIndex: number) {
+  return {
+    row: Math.floor(targetIndex / bobbyGridSize) - Math.floor(sourceIndex / bobbyGridSize),
+    column: (targetIndex % bobbyGridSize) - (sourceIndex % bobbyGridSize),
+  }
 }
 
-function getBobbyDirectionsToward(
-  sourceIndex: number,
-  targetIndex: number,
-): BobbyDirection[] {
-  const sourceRow = Math.floor(sourceIndex / bobbyGridSize)
-  const sourceColumn = sourceIndex % bobbyGridSize
-  const targetRow = Math.floor(targetIndex / bobbyGridSize)
-  const targetColumn = targetIndex % bobbyGridSize
-  const vertical = targetRow < sourceRow ? 'up' : targetRow > sourceRow ? 'down' : ''
-  const horizontal =
-    targetColumn < sourceColumn
-      ? 'left'
-      : targetColumn > sourceColumn
-        ? 'right'
-        : ''
-  const direction: BobbyDirection | undefined =
-    vertical && horizontal
-      ? vertical === 'up'
-        ? horizontal === 'left'
-          ? 'up-left'
-          : 'up-right'
-        : horizontal === 'left'
-          ? 'down-left'
-          : 'down-right'
-      : vertical === 'up'
-        ? 'up'
-        : vertical === 'down'
-          ? 'down'
-          : horizontal === 'left'
-            ? 'left'
-            : horizontal === 'right'
-              ? 'right'
-              : undefined
-  return direction ? [direction] : []
+function getBobbyCoinRank(sourceIndex: number, targetIndex: number) {
+  const { row, column } = getBobbyOffset(sourceIndex, targetIndex)
+  const distance = Math.max(Math.abs(row), Math.abs(column))
+  // At equal distance, prefer a coin in the same row or column.
+  return distance * 2 + Number(row !== 0 && column !== 0)
+}
+
+const bobbyDirectionsByStep: (BobbyDirection | undefined)[][] = [
+  ['up-left', 'up', 'up-right'],
+  ['left', undefined, 'right'],
+  ['down-left', 'down', 'down-right'],
+]
+
+function getBobbyDirectionToward(sourceIndex: number, targetIndex: number) {
+  const { row, column } = getBobbyOffset(sourceIndex, targetIndex)
+  const verticalStep = Math.abs(row) >= Math.abs(column) ? Math.sign(row) : 0
+  const horizontalStep = Math.abs(column) >= Math.abs(row) ? Math.sign(column) : 0
+  return bobbyDirectionsByStep[verticalStep + 1][horizontalStep + 1]
 }
 
 function countBobbyPossibleArrows(
@@ -1019,12 +1042,12 @@ function countBobbyPossibleArrows(
 ) {
   return tiles.reduce((count, tile, sourceIndex) => {
     if (tile.kind !== 'empty' || sourceIndex === targetIndex) return count
-    const nearestDistance = Math.min(
+    const nearestRank = Math.min(
       ...coinIndices.map((coinIndex) =>
-        getBobbyDistance(sourceIndex, coinIndex),
+        getBobbyCoinRank(sourceIndex, coinIndex),
       ),
     )
-    if (getBobbyDistance(sourceIndex, targetIndex) !== nearestDistance) {
+    if (getBobbyCoinRank(sourceIndex, targetIndex) !== nearestRank) {
       return count
     }
     return count + 1
@@ -1036,17 +1059,17 @@ function getBobbyClue(
   tiles: BobbyTile[],
 ): Pick<BobbyTile, 'direction' | 'distance'> | null {
   const coinIndices = tiles.flatMap((tile, index) =>
-    tile.kind === 'coin' && !tile.revealed ? [index] : [],
+    tile.kind === 'coin' ? [index] : [],
   )
   if (coinIndices.length === 0) return null
 
-  const distance = Math.min(
+  const nearestRank = Math.min(
     ...coinIndices.map((coinIndex) =>
-      getBobbyDistance(sourceIndex, coinIndex),
+      getBobbyCoinRank(sourceIndex, coinIndex),
     ),
   )
   const nearestCoinIndices = coinIndices
-    .filter((coinIndex) => getBobbyDistance(sourceIndex, coinIndex) === distance)
+    .filter((coinIndex) => getBobbyCoinRank(sourceIndex, coinIndex) === nearestRank)
     .sort(
       (left, right) =>
         countBobbyPossibleArrows(left, coinIndices, tiles) -
@@ -1054,10 +1077,10 @@ function getBobbyClue(
         left - right,
     )
   const targetIndex = nearestCoinIndices[0]
-  const directions = getBobbyDirectionsToward(sourceIndex, targetIndex)
-  const direction = directions[0]
-
-  return { direction, distance }
+  return {
+    direction: getBobbyDirectionToward(sourceIndex, targetIndex),
+    distance: Math.floor(nearestRank / 2),
+  }
 }
 
 function pickRandomIndices(indices: number[], count: number) {
@@ -1166,6 +1189,7 @@ function isContactOpportunity(value: unknown): value is ContactOpportunity {
         value.jobCost >= 0)) &&
     isPortraitPalette(value.portrait) &&
     (value.referredBy === undefined || typeof value.referredBy === 'string') &&
+    (value.pastWork === undefined || typeof value.pastWork === 'boolean') &&
     isOneOf(contactOpportunityStatuses, value.status) &&
     (value.resolveAt === undefined ||
       (typeof value.resolveAt === 'number' && Number.isFinite(value.resolveAt))) &&
@@ -1253,7 +1277,7 @@ const aliasSetupEmail: EmailMessage = {
   kind: 'alias-setup',
 }
 
-const emailMessages: EmailMessage[] = [
+const startingEmails: EmailMessage[] = [
   firstEmail,
   aliasSetupEmail,
   {
@@ -1279,6 +1303,61 @@ const originalRecipientEmailIds = new Set([
   aliasSetupEmail.id,
   'mongoose-payment-notice',
 ])
+
+function isReplyEmail(value: unknown): value is EmailMessage {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    (value.id.startsWith('contact-reply:') || value.id.startsWith('shark-reply:')) &&
+    typeof value.sender === 'string' &&
+    typeof value.address === 'string' &&
+    typeof value.initials === 'string' &&
+    (value.tone === 'rust' || value.tone === 'olive') &&
+    typeof value.subject === 'string' &&
+    typeof value.preview === 'string' &&
+    typeof value.date === 'string' &&
+    Array.isArray(value.body) &&
+    value.body.every((paragraph) => typeof paragraph === 'string') &&
+    value.kind === undefined
+  )
+}
+
+function getReplyEmailAddress(sender: string, company: string) {
+  const normalize = (text: string) =>
+    text.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '')
+  const names = sender.trim().split(/\s+/).map(normalize).filter(Boolean)
+  const mailbox = names.length > 1 ? `${names[0]}.${names.at(-1)}` : names[0]
+  const domain = normalize(company).slice(0, 63)
+  return `${mailbox || 'contact'}@${domain || 'martingale'}.com`
+}
+
+function createReplyEmail(
+  id: string,
+  sender: string,
+  company: string,
+  resolvedAt: number,
+  accepted: boolean,
+  subject: string,
+  preview: string,
+  details: string[],
+): EmailMessage {
+  return {
+    id,
+    sender,
+    address: getReplyEmailAddress(sender, company),
+    initials: sender.split(/\s+/).slice(0, 2)
+      .map((word) => word.charAt(0).toUpperCase()).join(''),
+    tone: accepted ? 'olive' : 'rust',
+    subject,
+    preview,
+    body: [preview, ...details],
+    date: new Date(resolvedAt).toLocaleString('en-US'),
+  }
+}
+
+function addReplyEmail(current: EmailMessage[], reply: EmailMessage) {
+  return current.some((email) => email.id === reply.id) ? current : [reply, ...current]
+}
 
 function formatCurrency(amount: number) {
   return amount.toLocaleString('en-US', {
@@ -1330,6 +1409,7 @@ type SavedGame = {
   hasUnreadEmail: boolean
   hasUnreadReferrals: boolean
   seenEmailIds?: string[]
+  contactReplyEmails?: EmailMessage[]
   selectedEmailId: string
   alias: string
   aliasCreated: boolean
@@ -1614,7 +1694,11 @@ function isSavedGame(value: unknown): value is SavedGame {
       (Array.isArray(value.seenEmailIds) &&
         value.seenEmailIds.every((id) => typeof id === 'string'))) &&
     typeof value.selectedEmailId === 'string' &&
-    emailMessages.some((email) => email.id === value.selectedEmailId) &&
+    (value.contactReplyEmails === undefined ||
+      (Array.isArray(value.contactReplyEmails) &&
+        value.contactReplyEmails.every(isReplyEmail))) &&
+    (startingEmails.some((email) => email.id === value.selectedEmailId) ||
+      value.contactReplyEmails?.some((email) => email.id === value.selectedEmailId) === true) &&
     typeof value.alias === 'string' &&
     value.alias.length <= 32 &&
     typeof value.aliasCreated === 'boolean' &&
@@ -1660,6 +1744,7 @@ function isSavedGame(value: unknown): value is SavedGame {
     typeof value.riskLevel === 'number' &&
     Number.isFinite(value.riskLevel) &&
     value.riskLevel >= 0 &&
+    value.riskLevel <= 100 &&
     Array.isArray(value.completedContactIds) &&
     value.completedContactIds.every((id) => typeof id === 'string') &&
     typeof value.bobbyReputationBonus === 'number' &&
@@ -1672,6 +1757,19 @@ function migrateSavedGameExtensions(value: unknown) {
   if (!isRecord(value)) return { value, warning: null }
 
   const migrated: Record<string, unknown> = { ...value }
+  if (Array.isArray(value.contactReplyEmails)) {
+    migrated.contactReplyEmails = value.contactReplyEmails.map((email: unknown) => {
+      if (!isReplyEmail(email)) return email
+
+      const company =
+        email.address === 'sharks@martingale.com'
+          ? sharkCompanies.find((name) => email.preview.includes(`from ${name} was`))
+          : email.address === 'contacts@martingale.com'
+            ? email.subject.match(/^(.+) request (?:accepted|declined)$/)?.[1]
+            : undefined
+      return company ? { ...email, address: getReplyEmailAddress(email.sender, company) } : email
+    })
+  }
   const migrationTime = Date.now()
   let repairedOfferRates = false
   let repairedPatience = false
@@ -1701,8 +1799,8 @@ function migrateSavedGameExtensions(value: unknown) {
         ...currentReferral,
         minimumBalance: 100,
         risk: 'Safe',
-        payout: 25,
-        payoutMax: 175,
+        payout: 50,
+        payoutMax: 200,
       }
       return updatedBobby
     })
@@ -1712,7 +1810,14 @@ function migrateSavedGameExtensions(value: unknown) {
   } else {
     migrated.drafts = value.drafts.map((draft) =>
       isRecord(draft) && draft.id === idThftDraftId
-        ? { ...draft, payout: 1_000, payoutMax: 2_000, jobCost: 200 }
+        ? {
+            ...draft,
+            risk: 'Questionable',
+            riskPercentage: undefined,
+            payout: 300,
+            payoutMax: 1_000,
+            jobCost: 200,
+          }
         : draft,
     )
   }
@@ -1734,6 +1839,7 @@ function migrateSavedGameExtensions(value: unknown) {
     migrated.contactRefreshAt = migrationTime + contactRefreshInterval
   }
   if (typeof value.riskLevel !== 'number') migrated.riskLevel = 0
+  else if (value.riskLevel > 100) migrated.riskLevel = 100
   if (!Array.isArray(value.completedContactIds)) {
     migrated.completedContactIds = []
   }
@@ -2201,15 +2307,150 @@ function OddsIllustration({
   )
 }
 
+type CasinoExitReport = {
+  scope: 'game' | 'casino'
+  net: number
+  leftGameBeforeExit?: boolean
+  message: string
+}
+
+const casinoReportMessages = {
+  won: [
+    "Clean work. Don't let it go to your head.",
+    'Not bad. Try to look like you expected that.',
+    'Nice little payday. No need for a victory lap.',
+    'Well played. Keep the celebrations under control.',
+    "You came out ahead. Let's act surprised later.",
+    'Profit secured. Carry on.',
+  ],
+  lost: [
+    "You paid the house for a lesson it didn't even teach. Impressive.",
+    'The house thanks you for your donation. Very generous.',
+    'Your bankroll took a field trip and forgot to come back.',
+    'That strategy had confidence. The results were less committed.',
+    "The wheel won this round. Don't take it personally; it can't read.",
+    "You made the casino's day. Hope it sends a thank-you card.",
+  ],
+  even: [
+    'All that suspense for absolutely no financial character development.',
+    'You spent time here to end up exactly where you started. Efficient.',
+    'A thrilling journey from your money back to your money.',
+    'Neither richer nor poorer. The wheel has achieved paperwork.',
+    'You broke even. Boldly refusing to make progress in either direction.',
+    'Money unchanged. Drama unnecessary.',
+  ],
+} as const
+
+const casinoReportAfterGameMessages = {
+  won: [
+    'You left the table and still walked out ahead. Keep it casual.',
+    'Game over, casino behind you, profit in hand. Nice and quiet.',
+    "You made it out ahead. Let's not call it a system.",
+    'One game at a time, then out the door with a little extra. Smooth.',
+    'You took the win and left. Honestly, the most sensible play.',
+  ],
+  lost: [
+    'You left the table, then the casino. Eventually, a sound decision.',
+    'The house got paid, but at least you knew when to leave.',
+    'You lost at the game and won the race to the exit.',
+    "The bankroll's lighter; the exit timing was finally decent.",
+    'You gave the casino money, then denied it an encore. Progress.',
+  ],
+  even: [
+    'You left the game and the casino without moving your balance. Efficient.',
+    'Same bankroll, one fewer casino visit. Call that a clean exit.',
+    "You walked away exactly even. The wheel's paperwork was for nothing.",
+    'No money gained, no money lost, no reason to come back for a rematch.',
+    'You left with the same cash and a story about almost something.',
+  ],
+} as const
+
+function createCasinoExitReport(
+  scope: CasinoExitReport['scope'],
+  net: number,
+  leftGameBeforeExit = false,
+): CasinoExitReport {
+  const outcome = net > 0 ? 'won' : net < 0 ? 'lost' : 'even'
+  const messages =
+    scope === 'casino' && leftGameBeforeExit
+      ? casinoReportAfterGameMessages[outcome]
+      : casinoReportMessages[outcome]
+
+  return {
+    scope,
+    net,
+    leftGameBeforeExit,
+    message: messages[Math.floor(Math.random() * messages.length)],
+  }
+}
+
+function CasinoExitReportModal({
+  report,
+  onDismiss,
+}: {
+  report: CasinoExitReport
+  onDismiss: () => void
+}) {
+  return (
+    <div className="casino-report-backdrop">
+      <section
+        className="casino-report"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="casino-report-title"
+        aria-describedby="casino-report-result casino-report-message"
+      >
+        <p className="casino-report-kicker">
+          {report.scope === 'game' ? 'GAME SESSION' : 'CASINO SESSION'}
+        </p>
+        <h2 id="casino-report-title">
+          {report.scope === 'game' ? 'Roulette report' : 'Casino report'}
+        </h2>
+        <p
+          id="casino-report-result"
+          className={`casino-report-result${report.net > 0 ? ' won' : report.net < 0 ? ' lost' : ''}`}
+        >
+          {report.net > 0
+            ? `You won ${formatCurrency(report.net)}`
+            : report.net < 0
+              ? `You lost ${formatCurrency(Math.abs(report.net))}`
+              : 'Broke even — no net change'}
+        </p>
+        <p id="casino-report-message" className="casino-report-message">
+          {report.message}
+        </p>
+        <button
+          className="casino-report-dismiss"
+          type="button"
+          autoFocus
+          onClick={onDismiss}
+        >
+          Continue
+        </button>
+      </section>
+    </div>
+  )
+}
+
 function CasinoLobby({
   onClose,
   onOpenRoulette,
+  report,
+  onDismissReport,
 }: {
   onClose: () => void
   onOpenRoulette: () => void
+  report: CasinoExitReport | null
+  onDismissReport: () => void
 }) {
   return (
     <div className="casino-site">
+      {report && (
+        <CasinoExitReportModal
+          report={report}
+          onDismiss={onDismissReport}
+        />
+      )}
       <button
         className="casino-close"
         type="button"
@@ -2267,6 +2508,7 @@ type RouletteBet = {
 function RoulettePage({
   balance,
   onBalanceChange,
+  onPlayGame,
   onBackToLobby,
   onClose,
   history,
@@ -2274,6 +2516,7 @@ function RoulettePage({
 }: {
   balance: number
   onBalanceChange: (balance: number) => void
+  onPlayGame: () => void
   onBackToLobby: () => void
   onClose: () => void
   history: number[]
@@ -2291,6 +2534,9 @@ function RoulettePage({
   const [ballRolling, setBallRolling] = useState(false)
   const [ballLanded, setBallLanded] = useState(false)
   const [ballStopProgress, setBallStopProgress] = useState(0)
+  const [ballAlignmentAngle, setBallAlignmentAngle] = useState(0)
+  const [ballIsAligning, setBallIsAligning] = useState(false)
+  const [autoZoomEnabled, setAutoZoomEnabled] = useState(false)
   const [wheelRotation, setWheelRotation] = useState(0)
   const [winningNumber, setWinningNumber] = useState<number | null>(null)
   const [winningTargets, setWinningTargets] = useState<string[]>([])
@@ -2309,7 +2555,10 @@ function RoulettePage({
   const chipValue = rouletteChipValues[chipIndex]
   const numberAngle = 360 / rouletteWheelNumbers.length
   const spinDuration = prefersReducedMotion ? 8_400 : rouletteSpinDuration
-  const ballDuration = prefersReducedMotion ? 7_800 : rouletteBallDuration
+  const ballDuration = spinDuration
+  const ballSettleDuration = prefersReducedMotion
+    ? 0
+    : rouletteBallSettleDuration
   const isBettingLocked = isSpinning || isShowingWinners
   const dozenBets = [
     { key: 'low', label: 'Low · 1–12', first: 1, last: 12 },
@@ -2378,6 +2627,7 @@ function RoulettePage({
       return
     }
 
+    onPlayGame()
     const updatedBalance =
       Math.round((balanceRef.current - chipValue) * 100) / 100
     balanceRef.current = updatedBalance
@@ -2618,6 +2868,8 @@ function RoulettePage({
     setBallRolling(true)
     setBallLanded(false)
     setBallStopProgress(stopProgress)
+    setBallAlignmentAngle(0)
+    setBallIsAligning(false)
     setWinningNumber(null)
     setWinningTargets([])
     setIsShowingWinners(false)
@@ -2659,36 +2911,44 @@ function RoulettePage({
           ((relativeAngle + 90 + numberAngle / 2) % 360) / numberAngle,
         ) % rouletteWheelNumbers.length
       const result = rouletteWheelNumbers[resultIndex]
-      const settledBets = betsRef.current
-      const winningBets = settledBets.filter((bet) =>
-        bet.numbers.includes(result),
-      )
-      const totalWager = settledBets.reduce(
-        (total, bet) => total + bet.amount,
-        0,
-      )
-      const payout = winningBets.reduce(
-        (total, bet) => total + bet.amount * bet.payoutMultiplier,
-        0,
-      )
-      const net = Math.round((payout - totalWager) * 100) / 100
-      const updatedBalance =
-        Math.round((balanceRef.current + payout) * 100) / 100
-      balanceRef.current = updatedBalance
-      onBalanceChange(updatedBalance)
-      setWinningNumber(result)
-      setWinningTargets([...new Set(winningBets.map((bet) => bet.target))])
-      setIsShowingWinners(true)
-      winnerTimer.current = window.setTimeout(() => {
-        setWinningTargets([])
-        setIsShowingWinners(false)
-        winnerTimer.current = null
-      }, 3_000)
-      onRecordResult(result)
-      setLastNet(net)
-      betsRef.current = []
-      setBets([])
-      setIsSpinning(false)
+      const targetAngle =
+        ((-90 + resultIndex * numberAngle) % 360 + 360) % 360
+      const alignmentAngle = ((targetAngle - relativeAngle + 540) % 360) - 180
+      setBallAlignmentAngle(alignmentAngle)
+      setBallIsAligning(true)
+      settleTimer.current = window.setTimeout(() => {
+        const settledBets = betsRef.current
+        const winningBets = settledBets.filter((bet) =>
+          bet.numbers.includes(result),
+        )
+        const totalWager = settledBets.reduce(
+          (total, bet) => total + bet.amount,
+          0,
+        )
+        const payout = winningBets.reduce(
+          (total, bet) => total + bet.amount * bet.payoutMultiplier,
+          0,
+        )
+        const net = Math.round((payout - totalWager) * 100) / 100
+        const updatedBalance =
+          Math.round((balanceRef.current + payout) * 100) / 100
+        balanceRef.current = updatedBalance
+        onBalanceChange(updatedBalance)
+        setWinningNumber(result)
+        setWinningTargets([...new Set(winningBets.map((bet) => bet.target))])
+        setIsShowingWinners(true)
+        winnerTimer.current = window.setTimeout(() => {
+          setWinningTargets([])
+          setIsShowingWinners(false)
+          winnerTimer.current = null
+        }, 3_000)
+        onRecordResult(result)
+        setLastNet(net)
+        betsRef.current = []
+        setBets([])
+        setIsSpinning(false)
+        settleTimer.current = null
+      }, ballSettleDuration + 100)
     }, spinDuration + 100)
   }
 
@@ -2698,6 +2958,10 @@ function RoulettePage({
   const ballStyle = {
     '--roulette-ball-duration': `${ballDuration}ms`,
     '--roulette-ball-stop-distance': `${ballStopProgress * 100}%`,
+  } as CSSProperties
+  const ballTrackStyle = {
+    '--roulette-ball-settle-angle': `${ballAlignmentAngle}deg`,
+    '--roulette-ball-settle-duration': `${ballSettleDuration}ms`,
   } as CSSProperties
 
   return (
@@ -2731,10 +2995,10 @@ function RoulettePage({
           {lastNet !== null && (
             <small>
               {lastNet > 0
-                ? `+${formatCurrency(lastNet)} this spin`
+                ? `+${formatCurrency(lastNet)} last spin`
                 : lastNet < 0
-                  ? `−${formatCurrency(Math.abs(lastNet))} this spin`
-                  : 'Even this spin'}
+                  ? `−${formatCurrency(Math.abs(lastNet))} last spin`
+                  : 'Broke even last spin'}
             </small>
           )}
         </div>
@@ -2962,8 +3226,37 @@ function RoulettePage({
           </div>
         </section>
 
-        <aside className="roulette-wheel-panel" aria-label="Roulette wheel">
-          <p className="roulette-wheel-caption">EUROPEAN WHEEL</p>
+        <aside
+          className={`roulette-wheel-panel${autoZoomEnabled && isSpinning ? ' auto-zooming' : ''}`}
+          aria-label="Roulette wheel"
+        >
+          <div className="roulette-wheel-toolbar">
+            <button
+              className="roulette-auto-zoom"
+              type="button"
+              aria-label={`Auto zoom ${autoZoomEnabled ? 'on' : 'off'}`}
+              aria-pressed={autoZoomEnabled}
+              disabled={isSpinning}
+              onClick={() => setAutoZoomEnabled((enabled) => !enabled)}
+            >
+              <svg
+                className="roulette-auto-zoom-icon"
+                viewBox="0 0 20 20"
+                aria-hidden="true"
+              >
+                <circle cx="8.5" cy="8.5" r="5.5" />
+                <path d="m12.5 12.5 5 5M8.5 6v5M6 8.5h5" />
+              </svg>
+              <span className="roulette-auto-zoom-label">
+                <span>AUTO</span>
+                <span>ZOOM</span>
+              </span>
+              <span className="roulette-auto-zoom-switch" aria-hidden="true">
+                <span />
+              </span>
+            </button>
+            <p className="roulette-wheel-caption">EUROPEAN WHEEL</p>
+          </div>
           <div className="roulette-wheel-frame">
             <div
               className="roulette-wheel-rotor"
@@ -3018,7 +3311,8 @@ function RoulettePage({
                 <circle cx="100" cy="100" r="8" className="roulette-wheel-pin" />
               </svg>
               <div
-                className={`roulette-ball-track${ballRolling ? ' rolling' : ballLanded ? ' landed' : ''}`}
+                className={`roulette-ball-track${ballRolling ? ' rolling' : ballLanded ? ' landed' : ''}${ballIsAligning ? ' aligning' : ''}`}
+                style={ballTrackStyle}
               >
                 <span
                   className="roulette-ball"
@@ -3798,7 +4092,7 @@ function IdentityTheftMinigame({
         : game.securityRateMultiplier * 2,
       lastTimingAttemptAt: attemptTime,
       timingFailureUntil: hit
-        ? 0
+        ? game.timingFailureUntil
         : attemptTime + identityFailureGlowDuration,
       lastUpdatedAt: attemptTime,
     })
@@ -3889,84 +4183,88 @@ function IdentityTheftMinigame({
 
   if (game.phase === 'letters') {
     return (
-      <div className="identity-theft-game">
-        <header className="identity-theft-heading">
-          <div>
-            <p className="card-kicker">ID THFT · IDENTITY THEFT</p>
-            <h2>Letter Lock</h2>
+      <div className="identity-theft-game identity-theft-stage identity-name-stage">
+        <div className="identity-stage-content">
+          <header className="identity-theft-heading">
+            <div>
+              <p className="card-kicker">ID THFT · IDENTITY THEFT</p>
+              <h2>Letter Lock</h2>
+            </div>
+            <button className="identity-leave-button" type="button" onClick={onClose}>
+              Leave
+            </button>
+          </header>
+          <p className="identity-game-instructions">
+            Stop each spinning reel from left to right. Match as many letters in
+            the name as you can, matching each letter to its exact position.
+            Repeated letters count only when they’re in the correct slot. Press
+            Space or the button to lock the highlighted letter.
+          </p>
+          <div className="identity-target-card">
+            <span>Target name</span>
+            <strong>{game.firstName} {game.lastName}</strong>
+            <div className="identity-timer-track" aria-label={`${remainingSeconds} seconds remaining`}>
+              <span style={{ width: `${(remainingSeconds / 60) * 100}%` }} />
+            </div>
+            <small>{remainingSeconds}s remaining</small>
           </div>
-          <button className="identity-leave-button" type="button" onClick={onClose}>
-            Leave
+          <div className="identity-reels" aria-label="Letter reels">
+            {game.reels.map((reel, index) => {
+              const isActive = index === game.nextReelIndex
+              const letterIndex = isActive
+                ? Math.floor(
+                    Math.max(0, now - game.activeReelStartedAt) /
+                      identityTheftLetterCycleMs,
+                  ) % reel.letters.length
+                : -1
+              return (
+                <div
+                  className={`identity-reel${isActive ? ' active' : ''}${reel.selectedLetter ? ' locked' : ''}`}
+                  key={index}
+                  aria-label={
+                    reel.selectedLetter
+                      ? `Slot ${index + 1}: ${reel.selectedLetter}`
+                      : `Slot ${index + 1}${isActive ? `, current letter ${currentLetter}` : ', blank'}`
+                  }
+                >
+                  {reel.selectedLetter ? (
+                    <strong>{reel.selectedLetter}</strong>
+                  ) : isActive ? (
+                    reel.letters.map((letter, optionIndex) => (
+                      <span
+                        className={optionIndex === letterIndex ? 'current' : ''}
+                        key={`${letter}-${optionIndex}`}
+                      >
+                        {letter}
+                      </span>
+                    ))
+                  ) : (
+                    <strong className="identity-reel-blank">·</strong>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+          <div className="identity-letter-progress" aria-live="polite">
+            <span>
+              {game.nextReelIndex} of {game.reels.length} slots locked
+            </span>
+            <span>
+              {getIdentityMatchedPositionCount(game.targetName, game.reels)} matching
+              positions
+            </span>
+          </div>
+        </div>
+        <div className="identity-stage-action">
+          <button
+            className="identity-primary-button"
+            type="button"
+            disabled={!activeReel}
+            onClick={stopActiveReel}
+          >
+            Lock {activeReel ? `“${currentLetter}”` : 'letters'}
           </button>
-        </header>
-        <p className="identity-game-instructions">
-          Stop each spinning reel from left to right. Match as many letters in
-          the name as you can, matching each letter to its exact position.
-          Repeated letters count only when they’re in the correct slot. Press
-          Space or the button to lock the highlighted letter.
-        </p>
-        <div className="identity-target-card">
-          <span>Target name</span>
-          <strong>{game.firstName} {game.lastName}</strong>
-          <div className="identity-timer-track" aria-label={`${remainingSeconds} seconds remaining`}>
-            <span style={{ width: `${(remainingSeconds / 60) * 100}%` }} />
-          </div>
-          <small>{remainingSeconds}s remaining</small>
         </div>
-        <div className="identity-reels" aria-label="Letter reels">
-          {game.reels.map((reel, index) => {
-            const isActive = index === game.nextReelIndex
-            const letterIndex = isActive
-              ? Math.floor(
-                  Math.max(0, now - game.activeReelStartedAt) /
-                    identityTheftLetterCycleMs,
-                ) % reel.letters.length
-              : -1
-            return (
-              <div
-                className={`identity-reel${isActive ? ' active' : ''}${reel.selectedLetter ? ' locked' : ''}`}
-                key={index}
-                aria-label={
-                  reel.selectedLetter
-                    ? `Slot ${index + 1}: ${reel.selectedLetter}`
-                    : `Slot ${index + 1}${isActive ? `, current letter ${currentLetter}` : ', blank'}`
-                }
-              >
-                {reel.selectedLetter ? (
-                  <strong>{reel.selectedLetter}</strong>
-                ) : isActive ? (
-                  reel.letters.map((letter, optionIndex) => (
-                    <span
-                      className={optionIndex === letterIndex ? 'current' : ''}
-                      key={`${letter}-${optionIndex}`}
-                    >
-                      {letter}
-                    </span>
-                  ))
-                ) : (
-                  <strong className="identity-reel-blank">·</strong>
-                )}
-              </div>
-            )
-          })}
-        </div>
-        <div className="identity-letter-progress" aria-live="polite">
-          <span>
-            {game.nextReelIndex} of {game.reels.length} slots locked
-          </span>
-          <span>
-            {getIdentityMatchedPositionCount(game.targetName, game.reels)} matching
-            positions
-          </span>
-        </div>
-        <button
-          className="identity-primary-button"
-          type="button"
-          disabled={!activeReel}
-          onClick={stopActiveReel}
-        >
-          Lock {activeReel ? `“${currentLetter}”` : 'letters'}
-        </button>
       </div>
     )
   }
@@ -3974,109 +4272,126 @@ function IdentityTheftMinigame({
   if (game.phase === 'transfer') {
     return (
       <div
-        className="identity-theft-game"
+        className="identity-theft-game identity-theft-stage"
         onContextMenu={(event) => {
           event.preventDefault()
           leaveTransfer()
         }}
       >
-        <header className="identity-theft-heading">
-          <div>
-            <p className="card-kicker">ID THFT · TRANSFER IN PROGRESS</p>
-            <h2>Keep the signal clear</h2>
-          </div>
-          <button className="identity-leave-button" type="button" onClick={leaveTransfer}>
-            Leave
-          </button>
-        </header>
-        <div className="identity-transfer-layout">
-          <div className="identity-timing-game">
-            <p className="identity-section-label">SECURITY SYSTEM</p>
-            <svg
-              className="identity-timing-wheel"
-              viewBox="0 0 200 200"
-              role="img"
-              aria-label={`Timing window ${Math.round(game.timingWindow)} degrees; press when the moving ball enters the glow`}
-            >
-              <circle className="identity-timing-track" cx="100" cy="100" r="72" />
-              <path
-                className={`identity-timing-window${isTimingFailed ? ' failed' : ''}`}
-                d={targetArc}
-              />
-              <circle className="identity-timing-center" cx="100" cy="100" r="5" />
-              <circle
-                className="identity-timing-ball"
-                cx={ballX}
-                cy={ballY}
-                r="7"
-              />
-            </svg>
-            <button
-              className="identity-primary-button identity-timing-button"
-              type="button"
-              onClick={trySecurityTiming}
-            >
-              Press Space in the glow
+        <div className="identity-stage-content">
+          <header className="identity-theft-heading">
+            <div>
+              <p className="card-kicker">ID THFT · TRANSFER IN PROGRESS</p>
+              <h2>Keep the signal clear</h2>
+            </div>
+            <button className="identity-leave-button" type="button" onClick={leaveTransfer}>
+              Leave
             </button>
+          </header>
+          <div className="identity-transfer-layout">
+            <div
+              className={`identity-timing-game${isTimingFailed ? ' failed' : ''}`}
+            >
+              <div className="identity-timing-toolbar">
+                <p className="identity-section-label">SECURITY SYSTEM</p>
+                <div className="identity-right-click-hint">
+                  <svg viewBox="0 0 64 64" aria-hidden="true">
+                    <path
+                      className="identity-mouse-body"
+                      d="M32 5C19.3 5 10 14.3 10 27v12c0 13 9 21 22 21s22-8 22-21V27C54 14.3 44.7 5 32 5Z"
+                    />
+                    <path
+                      className="identity-mouse-right-button"
+                      d="M33 7v23h19v-3C52 15.6 44.2 7 33 7Z"
+                    />
+                    <path className="identity-mouse-divider" d="M32 7v27M11 31h42" />
+                    <path className="identity-mouse-exit-arrow" d="M40 45h14m-5-5 5 5-5 5" />
+                  </svg>
+                  <span>Right-click to leave early</span>
+                </div>
+              </div>
+              <svg
+                className="identity-timing-wheel"
+                viewBox="0 0 200 200"
+                role="img"
+                aria-label={`Timing window ${Math.round(game.timingWindow)} degrees; press when the moving ball enters the glow`}
+              >
+                <circle className="identity-timing-track" cx="100" cy="100" r="72" />
+                <path
+                  className={`identity-timing-window${isTimingFailed ? ' failed' : ''}`}
+                  d={targetArc}
+                />
+                <circle className="identity-timing-center" cx="100" cy="100" r="5" />
+                <circle
+                  className="identity-timing-ball"
+                  cx={ballX}
+                  cy={ballY}
+                  r="7"
+                />
+              </svg>
+            </div>
+            <div className="identity-bank-panel">
+              {game.matchedPositions === game.targetName.length && (
+                <div className="identity-perfect-match" role="status">
+                  100% Match
+                </div>
+              )}
+              <div className="identity-account-card">
+                <span>ACCOUNT HOLDER</span>
+                <strong>{game.firstName} {game.lastName}</strong>
+                <span>AVAILABLE BALANCE</span>
+                <strong>{formatCurrency(transferAmount)}</strong>
+                <small>Simulated game account · no real funds</small>
+              </div>
+              <div className="identity-progress-block">
+                <div className="identity-progress-label">
+                  <span>Transfer</span>
+                  <strong>{game.transferProgress.toFixed(1)}%</strong>
+                </div>
+                <div className="identity-progress-track">
+                  <span style={{ width: `${game.transferProgress}%` }} />
+                </div>
+                <div className="identity-progress-label identity-earnings-label">
+                  <span>Current earnings</span>
+                  <strong>
+                    {formatCurrency(
+                      Math.round(
+                        transferAmount * (game.transferProgress / 100) * 100,
+                      ) / 100,
+                    )}
+                  </strong>
+                </div>
+              </div>
+              <div className="identity-progress-block">
+                <div className="identity-progress-label">
+                  <span>Security detected</span>
+                  <strong>{game.securityProgress.toFixed(1)}%</strong>
+                </div>
+                <div className="identity-progress-track security">
+                  <span style={{ width: `${game.securityProgress}%` }} />
+                </div>
+                <small className="identity-security-rate">
+                  Alert rate ×{game.securityRateMultiplier}
+                </small>
+              </div>
+            </div>
           </div>
-          <div className="identity-bank-panel">
-            {game.matchedPositions === game.targetName.length && (
-              <div className="identity-perfect-match" role="status">
-                100% Match
-              </div>
-            )}
-            <div className="identity-account-card">
-              <span>ACCOUNT HOLDER</span>
-              <strong>{game.firstName} {game.lastName}</strong>
-              <span>AVAILABLE BALANCE</span>
-              <strong>{formatCurrency(transferAmount)}</strong>
-              <small>Simulated game account · no real funds</small>
-            </div>
-            <div className="identity-right-click-hint" role="note">
-              <strong>RIGHT-CLICK TO OPT OUT</strong>
-              <span>
-                View your earnings on the results screen, then collect them.
-              </span>
-            </div>
-            <div className="identity-progress-block">
-              <div className="identity-progress-label">
-                <span>Transfer</span>
-                <strong>{game.transferProgress.toFixed(1)}%</strong>
-              </div>
-              <div className="identity-progress-track">
-                <span style={{ width: `${game.transferProgress}%` }} />
-              </div>
-              <div className="identity-progress-label identity-earnings-label">
-                <span>Current earnings</span>
-                <strong>
-                  {formatCurrency(
-                    Math.round(
-                      transferAmount * (game.transferProgress / 100) * 100,
-                    ) / 100,
-                  )}
-                </strong>
-              </div>
-            </div>
-            <div className="identity-progress-block">
-              <div className="identity-progress-label">
-                <span>Security detected</span>
-                <strong>{game.securityProgress.toFixed(1)}%</strong>
-              </div>
-              <div className="identity-progress-track security">
-                <span style={{ width: `${game.securityProgress}%` }} />
-              </div>
-              <small className="identity-security-rate">
-                Alert rate ×{game.securityRateMultiplier}
-              </small>
-            </div>
-          </div>
+          <p className="identity-game-instructions identity-transfer-instructions">
+            Time Space while the dot is in the glowing arc to reverse it. Each
+            success tightens the window and speeds up the dot; a miss doubles the
+            alert rate. Right-click anywhere on this screen to opt out; your
+            current earnings will appear on the results screen.
+          </p>
         </div>
-        <p className="identity-game-instructions identity-transfer-instructions">
-          Time Space while the dot is in the glowing arc to reverse it. Each
-          success tightens the window and speeds up the dot; a miss doubles the
-          alert rate. Right-click anywhere on this screen to opt out; your
-          current earnings will appear on the results screen.
-        </p>
+        <div className="identity-stage-action">
+          <button
+            className="identity-primary-button identity-timing-button"
+            type="button"
+            onClick={trySecurityTiming}
+          >
+            Press Space in the glow
+          </button>
+        </div>
       </div>
     )
   }
@@ -4161,24 +4476,29 @@ function App() {
   const [contactFilter, setContactFilter] = useState<ContactFilter>('All')
   const [marketFilter, setMarketFilter] = useState<MarketFilter>('all')
   const [marketSort, setMarketSort] = useState<MarketSort>('descending')
+  const [contactReplyEmails, setContactReplyEmails] = useState<EmailMessage[]>(
+    () => savedGame?.contactReplyEmails ?? [],
+  )
+  const emailMessages = [...contactReplyEmails, ...startingEmails]
   const [seenEmailIds, setSeenEmailIds] = useState<string[]>(
     () =>
       savedGame?.seenEmailIds ??
       (savedGame && !savedGame.hasUnreadEmail
-        ? emailMessages.map((email) => email.id)
+        ? startingEmails.map((email) => email.id)
         : []),
   )
-  const hasUnreadEmail = emailMessages.some(
-    (email) => !seenEmailIds.includes(email.id),
+  const [hasUnreadEmail, setHasUnreadEmail] = useState(
+    savedGame?.hasUnreadEmail ?? true,
   )
   const [hasUnreadReferrals, setHasUnreadReferrals] = useState(
     savedGame?.hasUnreadReferrals ?? true,
   )
-  const [selectedEmail, setSelectedEmail] = useState<EmailMessage>(
-    emailMessages.find(
-      (email) => email.id === savedGame?.selectedEmailId,
-    ) ?? firstEmail,
+  const [selectedEmailId, setSelectedEmailId] = useState(
+    savedGame?.selectedEmailId ?? firstEmail.id,
   )
+  const [openedUnreadEmail, setOpenedUnreadEmail] = useState(false)
+  const selectedEmail =
+    emailMessages.find((email) => email.id === selectedEmailId) ?? firstEmail
   const [alias, setAlias] = useState(savedGame?.alias ?? '')
   const [aliasCreated, setAliasCreated] = useState(
     savedGame?.aliasCreated ?? false,
@@ -4186,6 +4506,12 @@ function App() {
   const [bankBalance, setBankBalance] = useState(
     savedGame?.bankBalance ?? startingCash,
   )
+  const casinoBalanceAtEntry = useRef(bankBalance)
+  const casinoGameBalanceAtEntry = useRef(bankBalance)
+  const leftCasinoGame = useRef(false)
+  const playedCasinoGames = useRef(new Set<string>())
+  const [casinoExitReport, setCasinoExitReport] =
+    useState<CasinoExitReport | null>(null)
   const [rouletteHistory, setRouletteHistory] = useState<number[]>(
     () => savedGame?.rouletteHistory ?? [],
   )
@@ -4211,7 +4537,51 @@ function App() {
   const [isDevDialogOpen, setIsDevDialogOpen] = useState(false)
   const [isResetConfirmationOpen, setIsResetConfirmationOpen] = useState(false)
   const [devCashInput, setDevCashInput] = useState('')
+  const [devThreatInput, setDevThreatInput] = useState('')
   const [devError, setDevError] = useState('')
+
+  function openCasinoLobby() {
+    casinoBalanceAtEntry.current = bankBalance
+    leftCasinoGame.current = false
+    playedCasinoGames.current.clear()
+    setCasinoExitReport(null)
+    setIsCasinoLobbyOpen(true)
+  }
+
+  function openRoulette() {
+    casinoGameBalanceAtEntry.current = bankBalance
+    setCasinoExitReport(null)
+    setIsRouletteOpen(true)
+  }
+
+  function getCasinoNetChange(startingBalance: number) {
+    return Math.round((bankBalance - startingBalance) * 100) / 100
+  }
+
+  function returnToCasinoLobby() {
+    leftCasinoGame.current = true
+    setCasinoExitReport(
+      createCasinoExitReport(
+        'game',
+        getCasinoNetChange(casinoGameBalanceAtEntry.current),
+      ),
+    )
+    setIsRouletteOpen(false)
+  }
+
+  function leaveCasino() {
+    setCasinoExitReport(
+      playedCasinoGames.current.size >= 2
+        ? createCasinoExitReport(
+            'casino',
+            getCasinoNetChange(casinoBalanceAtEntry.current),
+            leftCasinoGame.current,
+          )
+        : null,
+    )
+    setIsCasinoLobbyOpen(false)
+    setIsRouletteOpen(false)
+  }
   const [sharkPatience, setSharkPatience] = useState<
     Record<SharkCompany, number>
   >(() => savedGame?.sharkPatience ?? createSharkPatience())
@@ -4260,8 +4630,16 @@ function App() {
     () => savedGame?.bobbyReputationBonus ?? 0,
   )
   const [contactSection, setContactSection] = useState<
-    'market' | 'referrals' | 'drafts'
+    'market' | 'referrals' | 'drafts' | 'past-work'
   >('market')
+  const [pastWorkSearch, setPastWorkSearch] = useState('')
+  const [opportunityRiskFilter, setOpportunityRiskFilter] = useState('')
+  const [opportunityLimits, setOpportunityLimits] = useState<
+    Partial<Record<ContactNumericField, string>>
+  >({})
+  const [opportunitySort, setOpportunitySort] = useState('')
+  const [opportunitySortDirection, setOpportunitySortDirection] = useState('ascending')
+  const [workToRemove, setWorkToRemove] = useState<ContactOpportunity | null>(null)
   const [repaymentDealId, setRepaymentDealId] = useState<string | null>(null)
   const [repaymentAmount, setRepaymentAmount] = useState('0')
   const [repaymentError, setRepaymentError] = useState('')
@@ -4313,15 +4691,35 @@ function App() {
     hasAcceptedBobbyWork,
     bobbyReputationBonus,
   )
-  const contactOffers =
-    contactSection === 'market'
-      ? openMarket
-      : contactSection === 'referrals'
-        ? referrals
-        : drafts
-  const activeBusinessContacts = [...openMarket, ...referrals, ...drafts].filter(
+  const businessContacts = [...openMarket, ...referrals, ...drafts]
+  const pastWorkContacts = businessContacts.filter((opportunity) => opportunity.pastWork)
+  const pastWorkQuery = pastWorkSearch.trim().toLowerCase()
+  const contactsBySection = { market: openMarket, referrals, drafts }
+  const sectionOffers =
+    contactSection === 'past-work'
+      ? pastWorkContacts
+      : contactsBySection[contactSection].filter((opportunity) => !opportunity.pastWork)
+  const contactOffers = sectionOffers.filter((opportunity) =>
+    (contactSection !== 'past-work' ||
+      opportunity.name.toLowerCase().includes(pastWorkQuery) ||
+      opportunity.business.toLowerCase().includes(pastWorkQuery)) &&
+    (!opportunityRiskFilter || opportunity.risk === opportunityRiskFilter) &&
+    contactNumericFields.every(({ key, getValue }) => {
+      const limit = opportunityLimits[key]
+      return !limit || getValue(opportunity) <= Number(limit)
+    }),
+  )
+  const sortField = contactSortFields.find(({ key }) => key === opportunitySort)
+  if (sortField) {
+    const direction = opportunitySortDirection === 'descending' ? -1 : 1
+    contactOffers.sort((left, right) =>
+      direction * (sortField.getValue(left) - sortField.getValue(right)),
+    )
+  }
+  const activeBusinessContacts = businessContacts.filter(
     (opportunity) =>
-      opportunity.status === 'pending' || opportunity.status === 'accepted',
+      !opportunity.pastWork &&
+      (opportunity.status === 'pending' || opportunity.status === 'accepted'),
   )
   const bobbyGameOver =
     bobbyGame !== null &&
@@ -4462,6 +4860,7 @@ function App() {
       hasUnreadEmail,
       hasUnreadReferrals,
       seenEmailIds,
+      contactReplyEmails,
       selectedEmailId: selectedEmail.id,
       alias,
       aliasCreated,
@@ -4509,6 +4908,7 @@ function App() {
     alias,
     aliasCreated,
     bankBalance,
+    contactReplyEmails,
     hasUnreadEmail,
     hasUnreadReferrals,
     marketState,
@@ -4566,13 +4966,30 @@ function App() {
           ),
         )
 
+        const interestRate = prospect.interestRate ?? 25
+        const repaymentDue =
+          Math.round(prospect.amount * (1 + interestRate / 100) * 100) / 100
+        const reply = createReplyEmail(
+          `shark-reply:${prospect.id}:${prospect.resolveAt}`,
+          prospect.name,
+          prospect.company,
+          prospect.resolveAt,
+          approved,
+          `Loan request ${approved ? 'approved' : 'declined'}`,
+          approved
+            ? `Your loan from ${prospect.company} was approved. ${formatCurrency(prospect.amount)} was deposited into your bank account. You can review the repayment details in Sharks.`
+            : `Your loan request for ${formatCurrency(prospect.amount)} from ${prospect.company} was declined.`,
+          [
+            `Loan amount: ${formatCurrency(prospect.amount)}`,
+            `Interest rate: ${interestRate}%`,
+            `Total repayment under this offer: ${formatCurrency(repaymentDue)}`,
+            `Best,\n${prospect.company}`,
+          ],
+        )
+        setContactReplyEmails((current) => addReplyEmail(current, reply))
+        setHasUnreadEmail(true)
+
         if (approved) {
-          const repaymentDue =
-            Math.round(
-              prospect.amount *
-                (1 + (prospect.interestRate ?? 25) / 100) *
-                100,
-            ) / 100
           setBankBalance((balance) => balance + prospect.amount)
           setSharkDeals((current) =>
             current.some((deal) => deal.id === prospect.id)
@@ -4635,10 +5052,13 @@ function App() {
           : 'declined'
         const update = (current: ContactOpportunity[]) =>
           current.map((item) =>
-            item.id === opportunity.id
+            item.id === opportunity.id &&
+            item.status === 'pending' &&
+            item.resolveAt === opportunity.resolveAt
               ? {
                   ...item,
                   status,
+                  pastWork: accepted ? undefined : item.pastWork,
                   resolveAt: undefined,
                   acceptanceChanceAtRequest: undefined,
                 }
@@ -4647,6 +5067,30 @@ function App() {
         if (source === 'market') setOpenMarket(update)
         else if (source === 'referrals') setReferrals(update)
         else setDrafts(update)
+
+        const preview = accepted
+          ? `Your request to work with ${opportunity.business} was accepted. You can start a job from Get Rich Quick.`
+          : `Your request to work with ${opportunity.business} was declined.`
+        const payout = formatCurrency(opportunity.payout)
+        const estimatedEarnings = opportunity.payoutMax === undefined
+          ? payout
+          : `${payout} to ${formatCurrency(opportunity.payoutMax)}`
+        const reply = createReplyEmail(
+          `contact-reply:${opportunity.id}:${opportunity.resolveAt}`,
+          opportunity.name,
+          opportunity.business,
+          opportunity.resolveAt,
+          accepted,
+          `${opportunity.business} request ${status}`,
+          preview,
+          [
+            `Estimated earnings per job: ${estimatedEarnings}`,
+            `Cost to work: ${formatCurrency(getContactJobCost(opportunity))}`,
+            `Best,\n${opportunity.business}`,
+          ],
+        )
+        setContactReplyEmails((current) => addReplyEmail(current, reply))
+        setHasUnreadEmail(true)
       }, Math.max(0, opportunity.resolveAt - Date.now())),
     )
 
@@ -4658,14 +5102,16 @@ function App() {
       setOpenMarket((current) => {
         const retained = current.filter(
           (opportunity) =>
+            opportunity.pastWork ||
             opportunity.status === 'pending' ||
             opportunity.status === 'accepted',
         )
+        const retainedMarketCount = retained.filter((item) => !item.pastWork).length
         return [
           ...retained,
           ...createOpenMarket().slice(
             0,
-            Math.max(0, openMarketContactCount - retained.length),
+            Math.max(0, openMarketContactCount - retainedMarketCount),
           ),
         ]
       })
@@ -4758,16 +5204,36 @@ function App() {
     })
   }
 
+  function getContactSource(id: string) {
+    if (openMarket.some((item) => item.id === id)) return 'market'
+    if (referrals.some((item) => item.id === id)) return 'referrals'
+    return 'drafts'
+  }
+
+  function removeWork(opportunity: ContactOpportunity) {
+    const source = getContactSource(opportunity.id)
+    const setter = source === 'market' ? setOpenMarket : source === 'referrals' ? setReferrals : setDrafts
+    setter((current) =>
+      current.map((item) =>
+        item.id === opportunity.id
+          ? {
+              ...item,
+              status: 'available',
+              pastWork: true,
+              resolveAt: undefined,
+              acceptanceChanceAtRequest: undefined,
+            }
+          : item,
+      ),
+    )
+    setWorkToRemove(null)
+  }
+
   function contactOpportunity(
     opportunity: ContactOpportunity,
     source: 'market' | 'referrals' | 'drafts',
   ) {
-    const opportunities =
-      source === 'market'
-        ? openMarket
-        : source === 'referrals'
-          ? referrals
-          : drafts
+    const opportunities = contactsBySection[source]
     const setter =
       source === 'market'
         ? setOpenMarket
@@ -4908,7 +5374,7 @@ function App() {
       Math.round((bankBalanceRef.current + earnings) * 100) / 100
     bankBalanceRef.current = balance
     setBankBalance(balance)
-    setRiskLevel((current) => current + threatIncrease)
+    setRiskLevel((current) => Math.min(100, current + threatIncrease))
     closeJobDialog()
   }
 
@@ -5165,6 +5631,7 @@ function App() {
 
   function openDevDialog() {
     setDevCashInput(bankBalance.toFixed(2))
+    setDevThreatInput(riskLevel.toString())
     setDevError('')
     setIsResetConfirmationOpen(false)
     setIsDevDialogOpen(true)
@@ -5189,6 +5656,23 @@ function App() {
     setDevError('')
   }
 
+  function updateDevThreatLevel(level: number) {
+    setRiskLevel(level)
+    setDevThreatInput(level.toString())
+    setDevError('')
+  }
+
+  function handleDevThreatSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const level = Number(devThreatInput)
+    if (devThreatInput.trim() === '' || !Number.isInteger(level) || level < 0 || level > 100) {
+      setDevError('Enter a whole threat percentage from 0 to 100.')
+      return
+    }
+
+    updateDevThreatLevel(level)
+  }
+
   function handleGameReset() {
     try {
       window.localStorage.removeItem(savedGameKey)
@@ -5209,10 +5693,18 @@ function App() {
     setContactSort('newest')
     setContactFilter('All')
     setContactSection('market')
+    setPastWorkSearch('')
+    setOpportunityRiskFilter('')
+    setOpportunityLimits({})
+    setOpportunitySort('')
+    setOpportunitySortDirection('ascending')
     setMarketFilter('all')
     setMarketSort('descending')
     setSeenEmailIds([])
-    setSelectedEmail(firstEmail)
+    setHasUnreadEmail(true)
+    setOpenedUnreadEmail(false)
+    setContactReplyEmails([])
+    setSelectedEmailId(firstEmail.id)
     setAlias('')
     setAliasCreated(false)
     setBankBalance(startingCash)
@@ -5250,10 +5742,15 @@ function App() {
     setIsDevDialogOpen(false)
   }
 
-  function personalizeEmailText(text: string) {
-    if (!alias || originalRecipientEmailIds.has(selectedEmail.id)) return text
-    return text.replaceAll('{{alias}}', alias)
+  function openInboxEmail(id: string) {
+    setSelectedEmailId(id)
+    setOpenedUnreadEmail(!seenEmailIds.includes(id))
+    setSeenEmailIds((current) =>
+      current.includes(id) ? current : [...current, id],
+    )
   }
+
+  const replyRecipient = alias.trim() || 'Anonymous User'
 
   if (isStockMarketOpen) {
     return (
@@ -5284,107 +5781,118 @@ function App() {
         <RoulettePage
           balance={bankBalance}
           onBalanceChange={setBankBalance}
+          onPlayGame={() => {
+            playedCasinoGames.current.add('Roulette')
+          }}
           history={rouletteHistory}
           onRecordResult={(result) =>
             setRouletteHistory((current) => [result, ...current].slice(0, 10))
           }
-          onBackToLobby={() => setIsRouletteOpen(false)}
-          onClose={() => {
-            setIsRouletteOpen(false)
-            setIsCasinoLobbyOpen(false)
-          }}
+          onBackToLobby={returnToCasinoLobby}
+          onClose={leaveCasino}
         />
       )
     }
 
     return (
       <CasinoLobby
-        onClose={() => setIsCasinoLobbyOpen(false)}
-        onOpenRoulette={() => setIsRouletteOpen(true)}
+        onClose={leaveCasino}
+        onOpenRoulette={openRoulette}
+        report={casinoExitReport}
+        onDismissReport={() => setCasinoExitReport(null)}
       />
     )
   }
 
   return (
     <div className="site-shell">
-      <header className="site-header">
-        <div className="brand">
-          <div className="brand-mark" aria-hidden="true">
-            M
-          </div>
-          <div>
-            <p className="brand-caption">Favor your odds.</p>
-            <h1>Martingale</h1>
-          </div>
-        </div>
-        <div className="header-actions">
-          <dl className="header-finances" aria-label="Account totals">
-            <div className="header-bank-account">
-              <dt>Bank account</dt>
-              <dd>{formatCurrency(bankBalance)}</dd>
+      {casinoExitReport && (
+        <CasinoExitReportModal
+          report={casinoExitReport}
+          onDismiss={() => setCasinoExitReport(null)}
+        />
+      )}
+      <div className="site-navigation">
+        <header className="site-header">
+          <div className="brand">
+            <div className="brand-mark" aria-hidden="true">
+              M
             </div>
             <div>
-              <dt>Shark debt</dt>
-              <dd>{formatCurrency(sharkDebtTotal)}</dd>
+              <p className="brand-caption">Favor your odds.</p>
+              <h1>Martingale</h1>
             </div>
-            <div>
-              <dt>Mongoose debt</dt>
-              <dd>{formatCurrency(mongooseDebtRemaining)}</dd>
-            </div>
-          </dl>
-          <button className="dev-button" type="button" onClick={openDevDialog}>
-            Dev
-          </button>
-        </div>
-      </header>
+          </div>
+          <div className="header-actions">
+            <dl className="header-finances" aria-label="Threat and account totals">
+              <div className="header-threat-level">
+                <dt>Threat level</dt>
+                <dd style={{ color: `color-mix(in srgb, white, #b52b2b ${riskLevel}%)` }}>
+                  {riskLevel.toFixed(0)}%
+                </dd>
+              </div>
+              <div className="header-bank-account">
+                <dt>Bank account</dt>
+                <dd>{formatCurrency(bankBalance)}</dd>
+              </div>
+              <div>
+                <dt>Shark debt</dt>
+                <dd>{formatCurrency(sharkDebtTotal)}</dd>
+              </div>
+              <div>
+                <dt>Mongoose debt</dt>
+                <dd>{formatCurrency(mongooseDebtRemaining)}</dd>
+              </div>
+            </dl>
+            <button className="dev-button" type="button" onClick={openDevDialog}>
+              Dev
+            </button>
+          </div>
+        </header>
 
-      <nav className="tabs" aria-label="Main navigation">
-        {tabs.map((tab) => (
-          <button
-            key={tab}
-            className={`tab${activeTab === tab ? ' active' : ''}`}
-            type="button"
-            aria-current={activeTab === tab ? 'page' : undefined}
-            aria-label={
-              tab === 'Email' && hasUnreadEmail ? 'Email, unread' : tab
-            }
-            onClick={() => {
-              setActiveTab(tab)
-              if (tab === 'Home') {
-                setMarketState((current) => refreshMarketQuotes(current))
+        <nav className="tabs" aria-label="Main navigation">
+          {tabs.map((tab) => (
+            <button
+              key={tab}
+              className={`tab${activeTab === tab ? ' active' : ''}`}
+              type="button"
+              aria-current={activeTab === tab ? 'page' : undefined}
+              aria-label={
+                tab === 'Email' && hasUnreadEmail ? 'Email, unread' : tab
               }
-              if (tab === 'Email') {
-                setSeenEmailIds((current) =>
-                  Array.from(
-                    new Set([
-                      ...current,
-                      ...emailMessages.map((email) => email.id),
-                    ]),
-                  ),
-                )
-              }
-            }}
-          >
-            {tab}
-            {tab === 'Email' && hasUnreadEmail && (
-              <span className="unread-dot" aria-hidden="true" />
-            )}
-          </button>
-        ))}
-      </nav>
+              onClick={() => {
+                setActiveTab(tab)
+                if (tab === 'Home') {
+                  setMarketState((current) => refreshMarketQuotes(current))
+                }
+                if (tab === 'Email') setHasUnreadEmail(false)
+                if (tab === 'Email' && activeTab !== 'Email') {
+                  openInboxEmail(selectedEmail.id)
+                } else if (tab !== 'Email') {
+                  setOpenedUnreadEmail(false)
+                }
+              }}
+            >
+              {tab}
+              {tab === 'Email' && hasUnreadEmail && (
+                <span className="unread-dot" aria-hidden="true" />
+              )}
+            </button>
+          ))}
+        </nav>
+      </div>
 
-      {storageError && (
-        <p className="save-status error" role="alert">
-          {storageError}
-        </p>
-      )}
-      {siteNotice && storageError === null && (
-        <p className="save-status site-notice" role="status" aria-live="polite">
-          {siteNotice}
-        </p>
-      )}
-
-      <main>
+      <main className="site-content">
+        {storageError && (
+          <p className="save-status error" role="alert">
+            {storageError}
+          </p>
+        )}
+        {siteNotice && storageError === null && (
+          <p className="save-status site-notice" role="status" aria-live="polite">
+            {siteNotice}
+          </p>
+        )}
         {activeTab === 'Home' ? (
           <>
             <div className="page-intro">
@@ -5622,33 +6130,61 @@ function App() {
                   <span>{emailMessages.length} emails</span>
                 </div>
                 <div className="mail-items">
-                  {emailMessages.map((email) => (
-                    <button
-                      className={`mail-list-item${selectedEmail.id === email.id ? ' selected' : ''}`}
-                      key={email.id}
-                      type="button"
-                      aria-pressed={selectedEmail.id === email.id}
-                      onClick={() => setSelectedEmail(email)}
-                    >
-                      <span className={`mail-avatar ${email.tone}`} aria-hidden="true">
-                        {email.initials}
-                      </span>
-                      <span className="mail-item-content">
-                        <span className="mail-item-topline">
-                          <span className="mail-sender">{email.sender}</span>
-                          <span className="mail-date">{email.date}</span>
+                  {emailMessages.map((email) => {
+                    const selected = selectedEmail.id === email.id
+                    const unread = !seenEmailIds.includes(email.id) || (selected && openedUnreadEmail)
+                    return (
+                      <button
+                        className={`mail-list-item${selected ? ' selected' : ''}${unread ? ' unread' : ''}`}
+                        key={email.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          if (!selected || !seenEmailIds.includes(email.id)) openInboxEmail(email.id)
+                        }}
+                      >
+                        <span className={`mail-avatar ${email.tone}`} aria-hidden="true">
+                          {email.initials}
                         </span>
-                        <strong className="mail-subject">{email.subject}</strong>
-                        <span className="mail-preview">{email.preview}</span>
-                      </span>
-                    </button>
-                  ))}
+                        <span className="mail-item-content">
+                          <span className="mail-item-topline">
+                            <span className="mail-sender">{email.sender}</span>
+                            <span className="mail-date">{email.date}</span>
+                          </span>
+                          <strong className="mail-subject">{email.subject}</strong>
+                          <span className="mail-preview">{email.preview}</span>
+                          {unread && <span className="mail-unread-label">Unread</span>}
+                        </span>
+                      </button>
+                    )
+                  })}
                 </div>
               </aside>
 
               <article className="mail-reader" aria-live="polite">
                 <div className="reader-toolbar">
-                  <span>INBOX / MESSAGE</span>
+                  <div className="reader-toolbar-actions">
+                    {originalRecipientEmailIds.has(selectedEmail.id) ? (
+                      <span>INBOX / MESSAGE</span>
+                    ) : (
+                      <button
+                        className="repayment-cancel"
+                        type="button"
+                        onClick={() => {
+                          setContactReplyEmails((current) =>
+                            current.filter((email) => email.id !== selectedEmail.id),
+                          )
+                          setSeenEmailIds((current) =>
+                            current.filter((id) => id !== selectedEmail.id),
+                          )
+                          openInboxEmail(firstEmail.id)
+                        }}
+                      >
+                        Delete email
+                      </button>
+                    )}
+                    {openedUnreadEmail && <span className="mail-unread-label">Unread</span>}
+                  </div>
                   <time>{selectedEmail.date}</time>
                 </div>
                 <h3 className="reader-subject">{selectedEmail.subject}</h3>
@@ -5664,15 +6200,22 @@ function App() {
                     <span>{selectedEmail.address}</span>
                     <span>
                       To:{' '}
-                      {alias && !originalRecipientEmailIds.has(selectedEmail.id)
-                        ? alias
-                        : 'anon@martingale.com'}
+                      {originalRecipientEmailIds.has(selectedEmail.id)
+                        ? 'anon@martingale.com'
+                        : replyRecipient}
                     </span>
                   </div>
                 </div>
                 <div className="reader-body">
+                  {!originalRecipientEmailIds.has(selectedEmail.id) && (
+                    <p>Hello, {replyRecipient}.</p>
+                  )}
                   {selectedEmail.body.map((paragraph) => (
-                    <p key={paragraph}>{personalizeEmailText(paragraph)}</p>
+                    <p key={paragraph}>
+                      {originalRecipientEmailIds.has(selectedEmail.id)
+                        ? paragraph
+                        : paragraph.replace(/^Company: /, 'Best,\n')}
+                    </p>
                   ))}
                   {selectedEmail.kind === 'alias-setup' && (
                     <form className="alias-form" onSubmit={handleAliasSubmit}>
@@ -5730,7 +6273,7 @@ function App() {
                     className="info-card odds-card odds-card-button"
                     key={option}
                     type="button"
-                    onClick={() => setIsCasinoLobbyOpen(true)}
+                    onClick={openCasinoLobby}
                   >
                     {contents}
                   </button>
@@ -5780,6 +6323,13 @@ function App() {
                       .replace(' ', '-')}`}
                     key={opportunity.id}
                   >
+                    <button
+                      className="remove-referral remove-work-button"
+                      type="button"
+                      onClick={() => setWorkToRemove(opportunity)}
+                    >
+                      Remove Work
+                    </button>
                     <ContactOpportunityImage opportunityId={opportunity.id} />
                     <WorkInfoButton
                       opportunity={opportunity}
@@ -5799,7 +6349,7 @@ function App() {
                     <div className="get-rich-quick-business-info">
                       <dl className="opportunity-details get-rich-quick-details">
                         <div>
-                          <dt>Estimated profit per job</dt>
+                          <dt>Estimated earnings per job</dt>
                           <dd>
                             {formatCurrency(opportunity.payout)}
                             {opportunity.payoutMax !== undefined &&
@@ -5811,19 +6361,13 @@ function App() {
                           <dd>{formatCurrency(getContactJobCost(opportunity))}</dd>
                         </div>
                         {opportunity.id === idThftDraftId && (
-                          <>
-                            <div>
-                              <dt>Current threat</dt>
-                              <dd>{riskLevel.toFixed(0)}%</dd>
-                            </div>
-                            <div>
-                              <dt>Threat increase</dt>
-                              <dd>
-                                0% if fully transferred · +1% leaving at 90% or
-                                less · +3% if caught or leaving above 90%
-                              </dd>
-                            </div>
-                          </>
+                          <div>
+                            <dt>Threat increase</dt>
+                            <dd>
+                              0% if fully transferred · +1% leaving at 90% or
+                              less · +3% if caught or leaving above 90%
+                            </dd>
+                          </div>
                         )}
                       </dl>
                     </div>
@@ -6118,7 +6662,7 @@ function App() {
                 onClick={() => setContactSection('market')}
               >
                 Open Market
-                <span>{openMarket.filter((item) => item.status === 'available').length}</span>
+                <span>{openMarket.filter((item) => !item.pastWork && item.status === 'available').length}</span>
               </button>
               <button
                 type="button"
@@ -6134,7 +6678,7 @@ function App() {
                 }}
               >
                 Referrals
-                <span>{referrals.length}</span>
+                <span>{referrals.filter((item) => !item.pastWork).length}</span>
                 {hasUnreadReferrals && (
                   <span className="unread-dot" aria-hidden="true" />
                 )}
@@ -6147,7 +6691,90 @@ function App() {
                 onClick={() => setContactSection('drafts')}
               >
                 Drafts
-                <span>{drafts.length}</span>
+                <span>{drafts.filter((item) => !item.pastWork).length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={contactSection === 'past-work'}
+                className={contactSection === 'past-work' ? 'selected' : ''}
+                onClick={() => setContactSection('past-work')}
+              >
+                Past Work
+                <span>{pastWorkContacts.length}</span>
+              </button>
+            </div>
+
+            {contactSection === 'past-work' && (
+              <input
+                className="past-work-search"
+                type="search"
+                aria-label="Search past work by contact or business name"
+                placeholder="Search by contact or business name"
+                value={pastWorkSearch}
+                onChange={(event) => setPastWorkSearch(event.currentTarget.value)}
+              />
+            )}
+
+            <div className="contact-opportunity-controls draft-opportunity-form-fields">
+              <label>
+                Risk type
+                <select
+                  value={opportunityRiskFilter}
+                  onChange={(event) => setOpportunityRiskFilter(event.currentTarget.value)}
+                >
+                  <option value="">All risk types</option>
+                  {contactRisks.map((risk) => <option key={risk}>{risk}</option>)}
+                </select>
+              </label>
+              {contactNumericFields.map(({ key, limitLabel }) => (
+                <label key={key}>
+                  {limitLabel}
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="Any"
+                    value={opportunityLimits[key] ?? ''}
+                    onChange={(event) => {
+                      const { value } = event.currentTarget
+                      setOpportunityLimits((current) => ({ ...current, [key]: value }))
+                    }}
+                  />
+                </label>
+              ))}
+              <label>
+                Sort by
+                <select
+                  value={opportunitySort}
+                  onChange={(event) => setOpportunitySort(event.currentTarget.value)}
+                >
+                  <option value="">Default order</option>
+                  {contactSortFields.map(({ key, label }) => (
+                    <option key={key} value={key}>{label}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Sort direction
+                <select
+                  value={opportunitySortDirection}
+                  onChange={(event) => setOpportunitySortDirection(event.currentTarget.value)}
+                  disabled={!opportunitySort}
+                >
+                  <option value="ascending">Least to greatest</option>
+                  <option value="descending">Greatest to least</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                className="contact-job-action"
+                onClick={() => {
+                  setOpportunityRiskFilter('')
+                  setOpportunityLimits({})
+                }}
+              >
+                Clear filters
               </button>
             </div>
 
@@ -6287,7 +6914,7 @@ function App() {
                     />
                   </label>
                   <label>
-                    Profit per job
+                    Estimated earnings per job
                     <input
                       type="number"
                       required
@@ -6334,12 +6961,19 @@ function App() {
             <div className="contact-opportunity-grid">
               {contactOffers.length === 0 ? (
                 <p className="contact-market-empty">
-                  {contactSection === 'drafts'
+                  {sectionOffers.length > 0
+                    ? 'No contacts match your search or filters.'
+                    : contactSection === 'drafts'
                     ? 'No draft businesses yet. Add one above to test its contact flow.'
-                    : 'No referrals yet. Complete jobs and contacts may send someone your way.'}
+                    : contactSection === 'past-work'
+                      ? 'No past work yet.'
+                      : 'No referrals yet. Complete jobs and contacts may send someone your way.'}
                 </p>
               ) : (
                 contactOffers.map((opportunity) => {
+                  const source = contactSection === 'past-work'
+                    ? getContactSource(opportunity.id)
+                    : contactSection
                   const meetsReputation =
                     reputation >= opportunity.minimumReputation
                   const meetsBalance = bankBalance >= opportunity.minimumBalance
@@ -6406,7 +7040,7 @@ function App() {
 
                       <dl className="opportunity-details">
                         <div>
-                          <dt>Profit per Job</dt>
+                          <dt>Estimated earnings per job</dt>
                           <dd>
                             {formatCurrency(opportunity.payout)}
                             {opportunity.payoutMax !== undefined &&
@@ -6424,6 +7058,16 @@ function App() {
                         <div>
                           <dt>Cost to work</dt>
                           <dd>{formatCurrency(getContactJobCost(opportunity))}</dd>
+                        </div>
+                        <div>
+                          <dt>Initial risk</dt>
+                          <dd>{getContactInitialRisk(opportunity)}%</dd>
+                        </div>
+                        <div>
+                          <dt>Risk per work</dt>
+                          <dd>
+                            {opportunity.id === idThftDraftId ? '+1–3%' : '+0%'}
+                          </dd>
                         </div>
                       </dl>
 
@@ -6459,19 +7103,19 @@ function App() {
                             type="button"
                             disabled={!qualified}
                             onClick={() =>
-                              contactOpportunity(opportunity, contactSection)
+                              contactOpportunity(opportunity, source)
                             }
                           >
                             {!qualified
                               ? 'Requirements not met'
-                              : opportunity.status === 'declined'
+                              : opportunity.status === 'declined' || opportunity.pastWork
                                 ? 'Contact again'
                                 : 'Contact'}
                           </button>
                           <small className="acceptance-note">
-                            {contactSection === 'market'
+                            {source === 'market'
                               ? 'Open-market requests are less likely to accept than referrals and drafts.'
-                              : contactSection === 'drafts'
+                              : source === 'drafts'
                                 ? 'Draft contacts have a 100% acceptance rate.'
                                 : 'Referrals are more likely to accept than open-market requests.'}
                           </small>
@@ -6524,8 +7168,8 @@ function App() {
                 <p className="bobby-game-instructions">
                   Find all {bobbyCoinCount} Q coins and avoid the malware. Each
                   coin is worth {formatCurrency(bobbyCoinReward)}. Arrows point
-                  toward the nearest remaining coin, and brighter arrows mean
-                  it is closer. You have {bobbyStartingLives} lives. Finish
+                  toward the nearest coin, including coins you’ve already
+                  found. You have {bobbyStartingLives} lives. Finish
                   anytime to take your earnings and leave; lose both lives and
                   you forfeit all collected coins.
                 </p>
@@ -6591,15 +7235,11 @@ function App() {
                   {bobbyGame.tiles.map((tile, index) => {
                     const row = Math.floor(index / bobbyGridSize) + 1
                     const column = (index % bobbyGridSize) + 1
-                    const clueClass =
-                      tile.direction && tile.distance
-                        ? ` bobby-clue-distance-${tile.distance}`
-                        : ''
                     return (
                       <button
                         className={`bobby-tile${
                           tile.revealed ? ` bobby-tile-${tile.kind}` : ''
-                        }${clueClass}`}
+                        }`}
                         key={index}
                         type="button"
                         disabled={tile.revealed || bobbyGameOver}
@@ -6610,7 +7250,9 @@ function App() {
                               ? 'Q coin collected'
                               : tile.kind === 'bomb'
                                 ? 'Malware'
-                                : `Arrow ${tile.direction ?? ''}, distance ${tile.distance ?? ''}`
+                                : tile.direction
+                                  ? `Arrow ${tile.direction}, distance ${tile.distance}`
+                                  : 'No coins remaining'
                         }
                         onClick={() => handleBobbyTileClick(index)}
                       >
@@ -6671,6 +7313,41 @@ function App() {
                 </button>
               </div>
             )}
+          </section>
+        </div>
+      )}
+      {workToRemove !== null && (
+        <div
+          className="repayment-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setWorkToRemove(null)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setWorkToRemove(null)
+          }}
+        >
+          <section
+            className="repayment-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="remove-work-title"
+            aria-describedby="remove-work-description"
+          >
+            <header className="repayment-dialog-heading">
+              <h2 id="remove-work-title">Remove Work</h2>
+            </header>
+            <div className="work-info-copy" id="remove-work-description">
+              <p>Are you sure you want to remove {workToRemove.business} from your current work?</p>
+              <p>To work with them again, reach out from the Past Work tab in Contacts.</p>
+            </div>
+            <div className="dev-actions">
+              <button className="repayment-cancel" type="button" autoFocus onClick={() => setWorkToRemove(null)}>
+                Cancel
+              </button>
+              <button className="dev-reset-button" type="button" onClick={() => removeWork(workToRemove)}>
+                Remove Work
+              </button>
+            </div>
           </section>
         </div>
       )}
@@ -7028,6 +7705,40 @@ function App() {
                     </div>
                     <button className="shark-action" type="submit">
                       Set balance
+                    </button>
+                  </div>
+                </form>
+
+                <form
+                  className="dev-balance-form dev-threat-form"
+                  onSubmit={handleDevThreatSubmit}
+                  noValidate
+                >
+                  <label htmlFor="dev-threat-level">Threat level (%)</label>
+                  <div className="dev-balance-controls">
+                    <div className="repayment-input-wrap">
+                      <input
+                        id="dev-threat-level"
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={devThreatInput}
+                        onChange={(event) => {
+                          setDevThreatInput(event.currentTarget.value)
+                          setDevError('')
+                        }}
+                        inputMode="numeric"
+                      />
+                    </div>
+                    <button className="shark-action" type="submit">
+                      Set threat
+                    </button>
+                    <button
+                      className="repayment-cancel"
+                      type="button"
+                      onClick={() => updateDevThreatLevel(0)}
+                    >
+                      Reset to 0%
                     </button>
                   </div>
                 </form>

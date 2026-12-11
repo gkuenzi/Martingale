@@ -1,6 +1,6 @@
 :root {
   font-family: Tahoma, Verdana, Arial, sans-serif;
-  color: #d3c7b9;
+  color: #ffffff;
   background: #080706;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -11,6 +11,10 @@
   --text-muted: #9c9081;
   --accent: #bd6443;
   --heading: Tahoma, Verdana, Arial, sans-serif;
+}
+
+html {
+  scrollbar-color: #925039 #17110f;
 }
 
 * {
@@ -37,6 +41,16 @@ body {
 
 button {
   font: inherit;
+}
+
+input[type='number'] {
+  appearance: textfield;
+}
+
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 ::selection {

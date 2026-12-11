@@ -45,3 +45,13 @@ Game Ideas:
         - up and downs are random, but the likeyhood of going up every given period goes up the more 
         advertising you do
     
+
+
+
+Features
+    - Account photo in top right
+        - When clicked, can change settings
+        - See stats
+            -Total money made
+            -number of 100% steals in id Theft
+            
