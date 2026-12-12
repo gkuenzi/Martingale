@@ -7,6 +7,9 @@ import {
   type KeyboardEvent,
 } from 'react'
 import './App.css'
+import BlackjackPage from './BlackjackPage'
+import CasinoChipTray from './CasinoChipTray'
+import PlinkoPage from './PlinkoPage'
 
 const tabs = [
   'Home',
@@ -2316,8 +2319,11 @@ function OddsIllustration({
   )
 }
 
+type PlayableCasinoGame = 'Blackjack' | 'Roulette' | 'Plinko'
+
 type CasinoExitReport = {
   scope: 'game' | 'casino'
+  game?: PlayableCasinoGame
   net: number
   leftGameBeforeExit?: boolean
   message: string
@@ -2413,7 +2419,7 @@ function CasinoExitReportModal({
           {report.scope === 'game' ? 'GAME SESSION' : 'CASINO SESSION'}
         </p>
         <h2 id="casino-report-title">
-          {report.scope === 'game' ? 'Roulette report' : 'Casino report'}
+          {report.scope === 'game' ? `${report.game} report` : 'Casino report'}
         </h2>
         <p
           id="casino-report-result"
@@ -2443,12 +2449,12 @@ function CasinoExitReportModal({
 
 function CasinoLobby({
   onClose,
-  onOpenRoulette,
+  onOpenGame,
   report,
   onDismissReport,
 }: {
   onClose: () => void
-  onOpenRoulette: () => void
+  onOpenGame: (game: PlayableCasinoGame) => void
   report: CasinoExitReport | null
   onDismissReport: () => void
 }) {
@@ -2482,12 +2488,12 @@ function CasinoLobby({
             <span>M</span>
           </div>
           {casinoGames.map((game, index) => (
-          game === 'Roulette' ? (
+          game === 'Roulette' || game === 'Blackjack' || game === 'Plinko' ? (
             <button
               className={`casino-game-card casino-game-card-${index + 1} casino-game-card-button`}
               key={game}
               type="button"
-              onClick={onOpenRoulette}
+              onClick={() => onOpenGame(game)}
             >
               {game}
             </button>
@@ -2519,7 +2525,6 @@ function RoulettePage({
   onBalanceChange,
   onPlayGame,
   onBackToLobby,
-  onClose,
   history,
   onRecordResult,
 }: {
@@ -2527,12 +2532,11 @@ function RoulettePage({
   onBalanceChange: (balance: number) => void
   onPlayGame: () => void
   onBackToLobby: () => void
-  onClose: () => void
   history: number[]
   onRecordResult: (result: number) => void
 }) {
   const [bets, setBets] = useState<RouletteBet[]>([])
-  const [chipIndex, setChipIndex] = useState(0)
+  const [chipValue, setChipValue] = useState(rouletteChipValues[0])
   const [hoveredNumbers, setHoveredNumbers] = useState<number[]>([])
   const [prefersReducedMotion] = useState(
     () =>
@@ -2561,7 +2565,6 @@ function RoulettePage({
   const currentWheelRotation = useRef(0)
   const wheelRotorRef = useRef<HTMLDivElement | null>(null)
   const ballRef = useRef<HTMLSpanElement | null>(null)
-  const chipValue = rouletteChipValues[chipIndex]
   const numberAngle = 360 / rouletteWheelNumbers.length
   const spinDuration = prefersReducedMotion ? 8_400 : rouletteSpinDuration
   const ballDuration = spinDuration
@@ -2978,22 +2981,15 @@ function RoulettePage({
       <button
         className="casino-close"
         type="button"
-        aria-label="Return to Play the Odds"
-        onClick={onClose}
+        aria-label="Return to Casino"
+        onClick={onBackToLobby}
         disabled={isSpinning}
       >
         ×
       </button>
       <main className="roulette-page">
         <header className="roulette-heading">
-        <button
-          className="roulette-back"
-          type="button"
-          onClick={onBackToLobby}
-          disabled={isSpinning}
-        >
-          ‹ Casino
-        </button>
+        <div aria-hidden="true" />
         <div>
           <p className="section-kicker">PLACE YOUR BETS</p>
           <h1>Roulette</h1>
@@ -3188,50 +3184,24 @@ function RoulettePage({
               </div>
             </div>
           </div>
-          <button
-            className="roulette-clear-board"
-            type="button"
-            disabled={bets.length === 0 || isBettingLocked}
-            onClick={clearBets}
-          >
-            CLEAR BOARD
-          </button>
-          <div className="roulette-chip-picker">
-            <button
-              className="roulette-chip-arrow"
-              type="button"
-              aria-label="Decrease chip value"
-              disabled={chipIndex === 0 || isBettingLocked}
-              onClick={() => setChipIndex((current) => Math.max(0, current - 1))}
-            >
-              ‹
-            </button>
-            <div
-              className={`roulette-selected-chip roulette-chip-value-${chipValue}`}
-              aria-live="polite"
-              aria-label={`Selected chip value ${formatCurrency(chipValue)}`}
-            >
-              <span className="roulette-chip-mark" aria-hidden="true">M</span>
-              <span className="roulette-chip-amount">
-                {formatCurrency(chipValue)}
-              </span>
+          <div className="roulette-chip-rail">
+            <CasinoChipTray
+              values={rouletteChipValues}
+              selected={chipValue}
+              locked={isBettingLocked}
+              onSelect={setChipValue}
+            />
+            <div className="casino-chip-rail-actions">
+              <small>Right-click to remove a chip</small>
+              <button
+                className="roulette-clear-board"
+                type="button"
+                disabled={bets.length === 0 || isBettingLocked}
+                onClick={clearBets}
+              >
+                Clear
+              </button>
             </div>
-            <button
-              className="roulette-chip-arrow"
-              type="button"
-              aria-label="Increase chip value"
-              disabled={
-                chipIndex === rouletteChipValues.length - 1 || isBettingLocked
-              }
-              onClick={() =>
-                setChipIndex((current) =>
-                  Math.min(rouletteChipValues.length - 1, current + 1),
-                )
-              }
-            >
-              ›
-            </button>
-            <p>Click a number or divider to bet · right-click to pick up</p>
           </div>
         </section>
 
@@ -4479,7 +4449,7 @@ function App() {
     savedGame?.activeTab ?? 'Home',
   )
   const [isCasinoLobbyOpen, setIsCasinoLobbyOpen] = useState(false)
-  const [isRouletteOpen, setIsRouletteOpen] = useState(false)
+  const [casinoGame, setCasinoGame] = useState<PlayableCasinoGame | null>(null)
   const [isStockMarketOpen, setIsStockMarketOpen] = useState(false)
   const [contactSort, setContactSort] = useState<ContactSort>('newest')
   const [contactFilter, setContactFilter] = useState<ContactFilter>('All')
@@ -4558,25 +4528,26 @@ function App() {
     setIsCasinoLobbyOpen(true)
   }
 
-  function openRoulette() {
+  function openCasinoGame(game: PlayableCasinoGame) {
     casinoGameBalanceAtEntry.current = bankBalance
     setCasinoExitReport(null)
-    setIsRouletteOpen(true)
+    setCasinoGame(game)
   }
 
   function getCasinoNetChange(startingBalance: number) {
     return Math.round((bankBalance - startingBalance) * 100) / 100
   }
 
-  function returnToCasinoLobby() {
+  function returnToCasinoLobby(refund = 0) {
     leftCasinoGame.current = true
+    if (refund) setBankBalance((balance) => balance + refund)
     setCasinoExitReport(
-      createCasinoExitReport(
-        'game',
-        getCasinoNetChange(casinoGameBalanceAtEntry.current),
-      ),
+      {
+        ...createCasinoExitReport('game', getCasinoNetChange(casinoGameBalanceAtEntry.current) + refund),
+        game: casinoGame ?? undefined,
+      },
     )
-    setIsRouletteOpen(false)
+    setCasinoGame(null)
   }
 
   function leaveCasino() {
@@ -4590,7 +4561,7 @@ function App() {
         : null,
     )
     setIsCasinoLobbyOpen(false)
-    setIsRouletteOpen(false)
+    setCasinoGame(null)
   }
   const [sharkPatience, setSharkPatience] = useState<
     Record<SharkCompany, number>
@@ -5812,7 +5783,36 @@ function App() {
   }
 
   if (isCasinoLobbyOpen) {
-    if (isRouletteOpen) {
+    if (casinoGame === 'Plinko') {
+      return (
+        <PlinkoPage
+          balance={bankBalance}
+          chipValues={rouletteChipValues}
+          onBet={(wager) => {
+            playedCasinoGames.current.add('Plinko')
+            setBankBalance((balance) => balance - wager)
+          }}
+          onPayout={(payout) => setBankBalance((balance) => balance + payout)}
+          onBackToLobby={() => returnToCasinoLobby()}
+        />
+      )
+    }
+
+    if (casinoGame === 'Blackjack') {
+      return (
+        <BlackjackPage
+          balance={bankBalance}
+          chipValues={rouletteChipValues}
+          onWager={(delta) => {
+            playedCasinoGames.current.add('Blackjack')
+            setBankBalance((balance) => balance + delta)
+          }}
+          onBackToLobby={returnToCasinoLobby}
+        />
+      )
+    }
+
+    if (casinoGame === 'Roulette') {
       return (
         <RoulettePage
           balance={bankBalance}
@@ -5824,8 +5824,7 @@ function App() {
           onRecordResult={(result) =>
             setRouletteHistory((current) => [result, ...current].slice(0, 10))
           }
-          onBackToLobby={returnToCasinoLobby}
-          onClose={leaveCasino}
+          onBackToLobby={() => returnToCasinoLobby()}
         />
       )
     }
@@ -5833,7 +5832,7 @@ function App() {
     return (
       <CasinoLobby
         onClose={leaveCasino}
-        onOpenRoulette={openRoulette}
+        onOpenGame={openCasinoGame}
         report={casinoExitReport}
         onDismissReport={() => setCasinoExitReport(null)}
       />
