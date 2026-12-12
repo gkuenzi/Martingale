@@ -997,7 +997,7 @@ function getWorkInformation(opportunityId: string): string[] | null {
 
   if (opportunityId === 'referral-bobby-shingles') {
     return [
-      'Reveal the 4×4 board to find four Q coins and avoid malware. You have two lives, and the arrows point toward the nearest coin, including coins you’ve already found.',
+      'Reveal the 4×4 board to find four Q coins and avoid malware. You have two lives, and the arrows point toward the nearest coin in a straight or diagonal line, including coins you’ve already found. A dot means no coin lines up.',
       'Each coin is worth $50. Finish any time to collect your earnings; if you lose both lives, you forfeit the coins you found.',
     ]
   }
@@ -1020,9 +1020,13 @@ function getBobbyOffset(sourceIndex: number, targetIndex: number) {
 
 function getBobbyCoinRank(sourceIndex: number, targetIndex: number) {
   const { row, column } = getBobbyOffset(sourceIndex, targetIndex)
+  const isStraight = row === 0 || column === 0
+  const isDiagonal = Math.abs(row) === Math.abs(column)
+  // Arrows only point along the eight straight lines, so any other coin can't be a target.
+  if (!isStraight && !isDiagonal) return Infinity
   const distance = Math.max(Math.abs(row), Math.abs(column))
   // At equal distance, prefer a coin in the same row or column.
-  return distance * 2 + Number(row !== 0 && column !== 0)
+  return distance * 2 + Number(!isStraight)
 }
 
 const bobbyDirectionsByStep: (BobbyDirection | undefined)[][] = [
@@ -1033,9 +1037,7 @@ const bobbyDirectionsByStep: (BobbyDirection | undefined)[][] = [
 
 function getBobbyDirectionToward(sourceIndex: number, targetIndex: number) {
   const { row, column } = getBobbyOffset(sourceIndex, targetIndex)
-  const verticalStep = Math.abs(row) >= Math.abs(column) ? Math.sign(row) : 0
-  const horizontalStep = Math.abs(column) >= Math.abs(row) ? Math.sign(column) : 0
-  return bobbyDirectionsByStep[verticalStep + 1][horizontalStep + 1]
+  return bobbyDirectionsByStep[Math.sign(row) + 1][Math.sign(column) + 1]
 }
 
 function countBobbyPossibleArrows(
@@ -1050,7 +1052,10 @@ function countBobbyPossibleArrows(
         getBobbyCoinRank(sourceIndex, coinIndex),
       ),
     )
-    if (getBobbyCoinRank(sourceIndex, targetIndex) !== nearestRank) {
+    if (
+      nearestRank === Infinity ||
+      getBobbyCoinRank(sourceIndex, targetIndex) !== nearestRank
+    ) {
       return count
     }
     return count + 1
@@ -1071,6 +1076,7 @@ function getBobbyClue(
       getBobbyCoinRank(sourceIndex, coinIndex),
     ),
   )
+  if (nearestRank === Infinity) return null
   const nearestCoinIndices = coinIndices
     .filter((coinIndex) => getBobbyCoinRank(sourceIndex, coinIndex) === nearestRank)
     .sort(
@@ -7222,8 +7228,9 @@ function App() {
                 <p className="bobby-game-instructions">
                   Find all {bobbyCoinCount} Q coins and avoid the malware. Each
                   coin is worth {formatCurrency(bobbyCoinReward)}. Arrows point
-                  toward the nearest coin, including coins you’ve already
-                  found. You have {bobbyStartingLives} lives. Finish
+                  toward the nearest coin in a straight or diagonal line,
+                  including coins you’ve already found; a dot means no coin
+                  lines up. You have {bobbyStartingLives} lives. Finish
                   anytime to take your earnings and leave; lose both lives and
                   you forfeit all collected coins.
                 </p>
@@ -7306,7 +7313,7 @@ function App() {
                                 ? 'Malware'
                                 : tile.direction
                                   ? `Arrow ${tile.direction}, distance ${tile.distance}`
-                                  : 'No coins remaining'
+                                  : 'No coin in line with this tile'
                         }
                         onClick={() => handleBobbyTileClick(index)}
                       >
@@ -7344,7 +7351,11 @@ function App() {
                           <span className="bobby-arrow" aria-hidden="true">
                             {bobbyArrowSymbols[tile.direction]}
                           </span>
-                        ) : null}
+                        ) : (
+                          <span className="bobby-arrow" aria-hidden="true">
+                            ·
+                          </span>
+                        )}
                       </button>
                     )
                   })}
