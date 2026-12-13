@@ -1,4 +1,6 @@
+import { SwatMatch } from './SwatMatch'
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -9,6 +11,7 @@ import {
 import './App.css'
 import BlackjackPage from './BlackjackPage'
 import CasinoChipTray from './CasinoChipTray'
+import CrapsPage from './CrapsPage'
 import PlinkoPage from './PlinkoPage'
 
 const tabs = [
@@ -20,7 +23,7 @@ const tabs = [
   'Contacts',
 ] as const
 const oddsOptions = ['Casino', 'Stock Market', 'Races'] as const
-const casinoGames = ['Blackjack', 'Roulette', 'Ride the Bus', 'Slots', 'Plinko'] as const
+const casinoGames = ['Blackjack', 'Roulette', 'Ride the Bus', 'Craps', 'Plinko'] as const
 const rouletteWheelNumbers = [
   0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5,
   24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26,
@@ -72,6 +75,11 @@ const openMarketContactCount = 6
 const standardContactJobCost = 25
 const bobbyContactJobCost = 50
 const idThftDraftId = 'draft-id-thft'
+const swatRouletteDraftId = 'draft-swat-roulette'
+const swatContactNames = [
+  'Marcus Doyle', 'Vera Lindqvist', 'Dante Okafor', 'Priya Nandakumar', 'Jonas Reyes',
+  'Colette Brandt', 'Rafe Mendoza', 'Imogen Hale', 'Tobias Kwan', 'Noor Castellanos',
+] as const
 const identityTheftLetterCycleMs = 145
 const identityFailureGlowDuration = 1_000
 const identityTimingHitBuffer = 5
@@ -815,6 +823,22 @@ function createIdThftDraft(): ContactOpportunity {
   }
 }
 
+function createSwatRouletteDraft(): ContactOpportunity {
+  return {
+    id: swatRouletteDraftId,
+    name: swatContactNames[Math.floor(Math.random() * swatContactNames.length)],
+    business: 'SWAT Roulette',
+    risk: 'High Risk',
+    minimumReputation: 1,
+    minimumBalance: 0,
+    payout: 500,
+    payoutMax: 2_000,
+    jobCost: 0,
+    portrait: createSharkPortrait(),
+    status: 'available',
+  }
+}
+
 function createIdentityTheftReel(targetLetter: string): IdentityTheftReel {
   const letters = new Set([targetLetter])
   while (letters.size < 4) {
@@ -1445,6 +1469,7 @@ type SavedGame = {
   referrals: ContactOpportunity[]
   drafts: ContactOpportunity[]
   draftDefaultsApplied: boolean
+  swatDraftApplied?: boolean
   contactRefreshAt: number
   riskLevel: number
   completedContactIds: string[]
@@ -1849,6 +1874,13 @@ function migrateSavedGameExtensions(value: unknown) {
       migrated.drafts = [createIdThftDraft(), ...drafts]
     }
     migrated.draftDefaultsApplied = true
+  }
+  if (value.swatDraftApplied !== true) {
+    const drafts = Array.isArray(migrated.drafts) ? (migrated.drafts as unknown[]) : []
+    if (!drafts.some((draft) => isRecord(draft) && draft.id === swatRouletteDraftId)) {
+      migrated.drafts = [...drafts, createSwatRouletteDraft()]
+    }
+    migrated.swatDraftApplied = true
   }
   if (typeof value.hasUnreadReferrals !== 'boolean') {
     migrated.hasUnreadReferrals = true
@@ -2325,7 +2357,7 @@ function OddsIllustration({
   )
 }
 
-type PlayableCasinoGame = 'Blackjack' | 'Roulette' | 'Plinko'
+type PlayableCasinoGame = 'Blackjack' | 'Roulette' | 'Plinko' | 'Craps'
 
 type CasinoExitReport = {
   scope: 'game' | 'casino'
@@ -2494,7 +2526,7 @@ function CasinoLobby({
             <span>M</span>
           </div>
           {casinoGames.map((game, index) => (
-          game === 'Roulette' || game === 'Blackjack' || game === 'Plinko' ? (
+          game === 'Roulette' || game === 'Blackjack' || game === 'Plinko' || game === 'Craps' ? (
             <button
               className={`casino-game-card casino-game-card-${index + 1} casino-game-card-button`}
               key={game}
@@ -3826,8 +3858,291 @@ function IdThftLicenseArt() {
   )
 }
 
+function SwatRouletteArt() {
+  return (
+    <span
+      className="company-logo swat-roulette-image"
+      role="img"
+      aria-label="Revolver in front of flashing red and blue police lights"
+    >
+      <svg viewBox="0 0 64 52" aria-hidden="true">
+        <rect width="64" height="52" fill="#10131f" />
+        <rect className="swat-light-red" width="32" height="52" fill="#d62839" />
+        <rect className="swat-light-blue" x="32" width="32" height="52" fill="#2a6fdb" />
+        <path d="M0 52 14 20h8L8 52zm64 0L50 20h-8l14 32z" fill="#fff" opacity=".12" />
+        <rect x="14" y="19" width="31" height="8" rx="1.5" fill="#2b2e36" />
+        <rect x="41" y="20.5" width="14" height="3.5" fill="#3a3e48" />
+        <circle cx="30" cy="25" r="6.5" fill="#3a3e48" stroke="#14161c" strokeWidth="1.2" />
+        <circle cx="30" cy="25" r="2" fill="#14161c" />
+        <circle cx="30" cy="20.4" r="1" fill="#14161c" />
+        <circle cx="30" cy="29.6" r="1" fill="#14161c" />
+        <circle cx="25.4" cy="25" r="1" fill="#14161c" />
+        <circle cx="34.6" cy="25" r="1" fill="#14161c" />
+        <path d="M14 22h-5l-1 17c0 3 2 5 5 5l6-1 2-14-6 1z" fill="#6b3f26" />
+        <path d="M22 27h9l-1 5h-6z" fill="#2b2e36" />
+        <path d="M25 30c2 0 4 1 4 4h-6c-1 0-2-1-2-2z" fill="none" stroke="#14161c" strokeWidth="1.2" />
+        <path d="M45 20l3-3 2 3z" fill="#1a1c22" />
+      </svg>
+    </span>
+  )
+}
+
+const swatRouletteTables = [
+  { price: 1_000, risk: 5 },
+  { price: 10_000, risk: 15 },
+  { price: 50_000, risk: 25 },
+  { price: 100_000, risk: 50 },
+  { price: 200_000, risk: 75 },
+] as const
+
+function SwatRouletteTables({ balance, riskLevel, onBuyIn, onResult, onClose }: {
+  balance: number
+  riskLevel: number
+  onBuyIn: (price: number) => boolean
+  onResult: (winner: 'p' | 'c', price: number, risk: number) => void
+  onClose: () => void
+}) {
+  const [waitingIndex, setWaitingIndex] = useState<number | null>(null)
+  const [waitingError, setWaitingError] = useState('')
+  const [matchIndex, setMatchIndex] = useState<number | null>(null)
+  const [leaveConfirmation, setLeaveConfirmation] = useState<{ index: number; destination: 'table' | 'job' } | null>(null)
+  const seatedRef = useRef(false)
+  const settledRef = useRef(false)
+  const waitingTimerRef = useRef<number | null>(null)
+  const leaveDecisionRef = useRef<Promise<boolean> | null>(null)
+  const resolveLeaveRef = useRef<((continuePlaying: boolean) => void) | null>(null)
+  const leaveFocusRef = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (waitingIndex === null || leaveConfirmation !== null) return undefined
+    const timer = window.setTimeout(() => {
+      waitingTimerRef.current = null
+      if (!onBuyIn(swatRouletteTables[waitingIndex].price)) {
+        seatedRef.current = false
+        setWaitingIndex(null)
+        setWaitingError('You no longer have enough money to enter this table.')
+        return
+      }
+      setMatchIndex(waitingIndex)
+      setWaitingIndex(null)
+    }, 3000)
+    waitingTimerRef.current = timer
+    return () => {
+      window.clearTimeout(timer)
+      if (waitingTimerRef.current === timer) waitingTimerRef.current = null
+    }
+  }, [waitingIndex, leaveConfirmation, onBuyIn])
+  useEffect(() => () => {
+    resolveLeaveRef.current?.(false)
+  }, [])
+  useEffect(() => {
+    if (leaveConfirmation === null && leaveFocusRef.current) {
+      leaveFocusRef.current.focus()
+      leaveFocusRef.current = null
+    }
+  }, [leaveConfirmation])
+  const center = 260
+  const centerY = 272
+  const radius = 175
+
+  const sitAtTable = (index: number) => {
+    const table = swatRouletteTables[index]
+    if (leaveDecisionRef.current || seatedRef.current || balance < table.price) return
+    seatedRef.current = true
+    settledRef.current = false
+    setWaitingError('')
+    setWaitingIndex(index)
+  }
+
+  const cancelWaiting = () => {
+    if (waitingTimerRef.current !== null) window.clearTimeout(waitingTimerRef.current)
+    waitingTimerRef.current = null
+    seatedRef.current = false
+    setWaitingIndex(null)
+  }
+
+  const settleMatch = (winner: 'p' | 'c', index: number) => {
+    if (settledRef.current) return
+    settledRef.current = true
+    const { price, risk } = swatRouletteTables[index]
+    onResult(winner, price, risk)
+  }
+
+  const leave = (destination: 'table' | 'job') => {
+    if (destination === 'job') onClose()
+    else {
+      seatedRef.current = false
+      setMatchIndex(null)
+    }
+  }
+
+  const requestLeave = (destination: 'table' | 'job') => {
+    if (leaveDecisionRef.current) return
+    const activeIndex = matchIndex
+    if (activeIndex === null || settledRef.current) {
+      if (waitingIndex !== null) cancelWaiting()
+      leave(destination)
+      return
+    }
+    leaveFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    leaveDecisionRef.current = new Promise<boolean>((resolve) => {
+      resolveLeaveRef.current = resolve
+    })
+    setLeaveConfirmation({ index: activeIndex, destination })
+  }
+
+  const resolveLeave = (confirmed: boolean) => {
+    if (!leaveConfirmation || !leaveDecisionRef.current) return
+    if (confirmed) {
+      settleMatch('c', leaveConfirmation.index)
+      leaveFocusRef.current = null
+      leave(leaveConfirmation.destination)
+    }
+    resolveLeaveRef.current?.(!confirmed)
+    resolveLeaveRef.current = null
+    leaveDecisionRef.current = null
+    setLeaveConfirmation(null)
+  }
+
+  return (
+    <div className="swat-roulette-game">
+      <button className="repayment-close swat-tables-close" type="button" aria-label="Close job window" disabled={leaveConfirmation !== null} onClick={() => requestLeave('job')}>×</button>
+      <p className="card-kicker">SWAT ROULETTE</p>
+      <svg viewBox="0 0 520 540" role="img" aria-label="Top-down view of five tables arranged in a pentagon, each with two chairs facing each other">
+        <defs>
+          <pattern id="swat-floor" width="40" height="40" patternUnits="userSpaceOnUse">
+            <rect width="40" height="40" fill="#120a0c" />
+            <path d="M20 2 38 20 20 38 2 20Z" fill="none" stroke="#3a1219" strokeWidth="1.4" />
+            <path d="M20 11 29 20 20 29 11 20Z" fill="#2a0e14" stroke="#4a1a22" strokeWidth="1" />
+            <circle cx="20" cy="20" r="1.8" fill="#6b3a2a" />
+            <circle cx="0" cy="0" r="1.2" fill="#3a1219" />
+            <circle cx="40" cy="0" r="1.2" fill="#3a1219" />
+            <circle cx="0" cy="40" r="1.2" fill="#3a1219" />
+            <circle cx="40" cy="40" r="1.2" fill="#3a1219" />
+          </pattern>
+          <radialGradient id="swat-floor-shade" cx="50%" cy="50%" r="72%">
+            <stop offset="55%" stopColor="#000" stopOpacity="0" />
+            <stop offset="100%" stopColor="#000" stopOpacity=".7" />
+          </radialGradient>
+          <filter id="swat-felt" x="0" y="0" width="100%" height="100%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" seed="4" result="noise" />
+            <feColorMatrix in="noise" type="matrix" values="0 0 0 0 0.1  0 0 0 0 0.03  0 0 0 0 0.18  0.38 0 0 0 -0.09" result="fibers" />
+            <feComposite in="fibers" in2="SourceAlpha" operator="in" result="felt" />
+            <feMerge><feMergeNode in="SourceGraphic" /><feMergeNode in="felt" /></feMerge>
+          </filter>
+          </defs>
+        <rect width="520" height="540" rx="8" fill="url(#swat-floor)" />
+        <rect width="520" height="540" rx="8" fill="url(#swat-floor-shade)" />
+        <rect x="6" y="6" width="508" height="528" rx="5" fill="none" stroke="#7a5a2c" strokeWidth="1.5" />
+        <rect x="11" y="11" width="498" height="518" rx="3" fill="none" stroke="#5a1a22" strokeWidth="3" />
+        {[0, 1, 2, 3, 4].map((index) => {
+          const angle = -90 + index * 72
+          const x = center + radius * Math.cos((angle * Math.PI) / 180)
+          const y = centerY + radius * Math.sin((angle * Math.PI) / 180)
+          return (
+            <g
+              key={index}
+              transform={`translate(${x} ${y}) rotate(${angle + 90})`}
+              className={`swat-table${balance >= swatRouletteTables[index].price && waitingIndex === null ? ' playable' : ''}`}
+              role="button"
+              tabIndex={balance >= swatRouletteTables[index].price && waitingIndex === null && leaveConfirmation === null ? 0 : -1}
+              aria-label={`Sit at the $${swatRouletteTables[index].price.toLocaleString('en-US')} table`}
+              onClick={() => sitAtTable(index)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  sitAtTable(index)
+                }
+              }}
+            >
+              <rect x="-17" y="-38" width="34" height="14" rx="6" fill="#6b3f26" stroke="#3a2214" strokeWidth="1.5" />
+              <rect x="-17" y="24" width="34" height="14" rx="6" fill="#6b3f26" stroke="#3a2214" strokeWidth="1.5" />
+              <rect x="-38" y="-20" width="76" height="40" rx="5" fill="#572784" filter="url(#swat-felt)" stroke="#c5a366" strokeWidth="2" />
+              <rect x="-33" y="-15" width="66" height="30" rx="3" fill="none" stroke="#1f0d33" strokeWidth="1" />
+            </g>
+          )
+        })}
+        <text className="swat-rules" x={center} y={centerY - 62} textAnchor="middle">
+          <tspan x={center} className="swat-rules-title">HOW IT WORKS</tspan>
+          <tspan x={center} dy="23"><tspan className="swat-rules-win">WIN</tspan> — you gain the</tspan>
+          <tspan x={center} dy="16">money on the table.</tspan>
+          <tspan x={center} dy="21"><tspan className="swat-rules-lose">LOSE</tspan> — the feds are called</tspan>
+          <tspan x={center} dy="16">and you gain the risk %.</tspan>
+          <tspan x={center} dy="21"><tspan className="swat-rules-buyin">BUY-IN</tspan> — 10% of table;</tspan>
+          <tspan x={center} dy="16">non-refundable once seated.</tspan>
+        </text>
+        {swatRouletteTables.map(({ price, risk }, index) => {
+          const angle = ((-90 + index * 72) * Math.PI) / 180
+          return (
+            <text
+              key={price}
+              className={`swat-table-label${balance < price ? ' unaffordable' : ''}`}
+              x={center + radius * Math.cos(angle)}
+              y={centerY + radius * Math.sin(angle)}
+              textAnchor="middle"
+            >
+              <tspan x={center + radius * Math.cos(angle)} dy="-1" className="swat-table-price">${price.toLocaleString('en-US')}</tspan>
+              <tspan x={center + radius * Math.cos(angle)} dy="12" className="swat-table-risk">+{risk}% risk</tspan>
+            </text>
+          )
+        })}
+        {waitingIndex !== null && (() => {
+          const angle = ((-90 + waitingIndex * 72) * Math.PI) / 180
+          return (
+            <text
+              className="swat-waiting"
+              x={center + radius * Math.cos(angle)}
+              y={centerY + radius * Math.sin(angle) + 54}
+              textAnchor="middle"
+            >
+              Waiting for Opponent…
+            </text>
+          )
+        })()}
+      </svg>
+      {waitingIndex !== null && (
+        <button className="repayment-cancel" type="button" onClick={cancelWaiting}>Cancel waiting</button>
+      )}
+      {waitingError && <p className="swat-waiting-error" role="alert">{waitingError}</p>}
+      {matchIndex !== null && (
+        <SwatMatch
+          price={swatRouletteTables[matchIndex].price}
+          risk={swatRouletteTables[matchIndex].risk}
+          currentRisk={riskLevel}
+          onLeave={() => requestLeave('table')}
+          onFinish={(winner) => settleMatch(winner, matchIndex)}
+          paused={leaveConfirmation !== null}
+          waitForLeaveDecision={() => leaveDecisionRef.current ?? Promise.resolve(true)}
+        />
+      )}
+      {leaveConfirmation !== null && (
+        <div className="repayment-backdrop swat-confirm-backdrop" onKeyDown={(event) => {
+          if (event.key === 'Escape') resolveLeave(false)
+        }}>
+          <section className="repayment-dialog" role="dialog" aria-modal="true" aria-labelledby="swat-leave-title" aria-describedby="swat-leave-description">
+            <header className="repayment-dialog-heading">
+              <h2 id="swat-leave-title">Are you sure?</h2>
+            </header>
+            <div className="work-info-copy" id="swat-leave-description">
+              <p>SWAT will instantly be called on you if you leave, and your risk will increase by +{Math.min(swatRouletteTables[leaveConfirmation.index].risk, Math.max(0, 100 - riskLevel))}%.</p>
+              <p>Your buy-in is non-refundable.</p>
+            </div>
+            <div className="dev-actions">
+              <button className="repayment-cancel" type="button" autoFocus onClick={() => resolveLeave(false)}>No, stay</button>
+              <button className="dev-reset-button" type="button" onClick={() => resolveLeave(true)}>Yes, leave</button>
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function ContactOpportunityImage({ opportunityId }: { opportunityId: string }) {
-  return opportunityId === idThftDraftId ? <IdThftLicenseArt /> : <CompanyLogo />
+  return opportunityId === idThftDraftId
+    ? <IdThftLicenseArt />
+    : opportunityId === swatRouletteDraftId
+      ? <SwatRouletteArt />
+      : <CompanyLogo />
 }
 
 function WorkInfoButton({
@@ -4514,6 +4829,7 @@ function App() {
   const [jobDialogBusiness, setJobDialogBusiness] = useState<string | null>(null)
   const [bobbyGame, setBobbyGame] = useState<BobbyGame | null>(null)
   const [isIdentityTheftGame, setIsIdentityTheftGame] = useState(false)
+  const [isSwatRouletteGame, setIsSwatRouletteGame] = useState(false)
   const [workInfoOpportunity, setWorkInfoOpportunity] =
     useState<ContactOpportunity | null>(null)
   const [bobbyBoardFeedback, setBobbyBoardFeedback] =
@@ -4591,7 +4907,7 @@ function App() {
     () => savedGame?.referrals ?? [createBobbyReferral()],
   )
   const [drafts, setDrafts] = useState<ContactOpportunity[]>(
-    () => savedGame?.drafts ?? [createIdThftDraft()],
+    () => savedGame?.drafts ?? [createIdThftDraft(), createSwatRouletteDraft()],
   )
   const [draftForm, setDraftForm] = useState({
     name: '',
@@ -4641,6 +4957,13 @@ function App() {
   )
   const [currentTime, setCurrentTime] = useState(Date.now)
   const bankBalanceRef = useRef(bankBalance)
+  const paySwatBuyIn = useCallback((price: number) => {
+    if (bankBalanceRef.current < price) return false
+    const balance = bankBalanceRef.current - price * 0.1
+    bankBalanceRef.current = balance
+    setBankBalance(balance)
+    return true
+  }, [])
   const marketTiming = getMarketTiming(marketState.cycleStartedAt, currentTime)
   const portfolioValue = getPortfolioValue(marketState.stocks)
   const portfolioChangePercent =
@@ -4865,6 +5188,7 @@ function App() {
       referrals,
       drafts,
       draftDefaultsApplied: true,
+      swatDraftApplied: true,
       contactRefreshAt,
       riskLevel,
       completedContactIds,
@@ -5308,6 +5632,7 @@ function App() {
     setBankBalance(remainingBalance)
     setJobDialogBusiness(opportunity.business)
     setIsIdentityTheftGame(opportunity.id === idThftDraftId)
+    setIsSwatRouletteGame(opportunity.id === swatRouletteDraftId)
     setBobbyGame(
       opportunity.id === 'referral-bobby-shingles' ? createBobbyGame() : null,
     )
@@ -5353,6 +5678,7 @@ function App() {
     setJobDialogBusiness(null)
     setBobbyGame(null)
     setIsIdentityTheftGame(false)
+    setIsSwatRouletteGame(false)
     setBobbyBoardFeedback(null)
   }
 
@@ -5677,6 +6003,7 @@ function App() {
     setActiveTab('Home')
     setIsStockMarketOpen(false)
     setIsIdentityTheftGame(false)
+    setIsSwatRouletteGame(false)
     setContactSort('newest')
     setContactFilter('All')
     setContactSection('market')
@@ -5716,7 +6043,7 @@ function App() {
     setWaitingOnPendingReplies(false)
     setOpenMarket(createOpenMarket())
     setReferrals([createBobbyReferral()])
-    setDrafts([createIdThftDraft()])
+    setDrafts([createIdThftDraft(), createSwatRouletteDraft()])
     setHasUnreadReferrals(true)
     setContactRefreshAt(Date.now() + contactRefreshInterval)
     setRiskLevel(0)
@@ -5800,6 +6127,20 @@ function App() {
           }}
           onPayout={(payout) => setBankBalance((balance) => balance + payout)}
           onBackToLobby={() => returnToCasinoLobby()}
+        />
+      )
+    }
+
+    if (casinoGame === 'Craps') {
+      return (
+        <CrapsPage
+          balance={bankBalance}
+          chipValues={rouletteChipValues}
+          onWager={(delta) => {
+            playedCasinoGames.current.add('Craps')
+            setBankBalance((balance) => balance + delta)
+          }}
+          onBackToLobby={returnToCasinoLobby}
         />
       )
     }
@@ -7198,12 +7539,12 @@ function App() {
       {jobDialogBusiness !== null && (
         <div className="repayment-backdrop">
           <section
-            className={`repayment-dialog job-dialog${bobbyGame ? ' bobby-game-dialog' : ''}${isIdentityTheftGame ? ' identity-theft-dialog' : ''}`}
+            className={`repayment-dialog job-dialog${bobbyGame ? ' bobby-game-dialog' : ''}${isIdentityTheftGame ? ' identity-theft-dialog' : ''}${isSwatRouletteGame ? ' swat-roulette-dialog' : ''}`}
             role="dialog"
             aria-modal="true"
             aria-label={`Work on ${jobDialogBusiness}`}
           >
-            {!bobbyGame && !isIdentityTheftGame && (
+            {!bobbyGame && !isIdentityTheftGame && !isSwatRouletteGame && (
               <button
                 className="repayment-close"
                 type="button"
@@ -7212,6 +7553,18 @@ function App() {
               >
                 ×
               </button>
+            )}
+            {isSwatRouletteGame && (
+              <SwatRouletteTables
+                balance={bankBalance}
+                riskLevel={riskLevel}
+                onBuyIn={paySwatBuyIn}
+                onResult={(winner, price, risk) => {
+                  if (winner === 'p') setBankBalance((balance) => balance + price)
+                  else setRiskLevel((current) => Math.min(100, current + risk))
+                }}
+                onClose={closeJobDialog}
+              />
             )}
             {isIdentityTheftGame && (
               <IdentityTheftMinigame

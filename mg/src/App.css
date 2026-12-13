@@ -2185,6 +2185,84 @@ main {
   right: 12px;
 }
 
+.swat-roulette-dialog {
+  width: min(100%, 600px);
+  max-height: 90vh;
+}
+
+.swat-roulette-game {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+
+.swat-tables-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+.swat-roulette-game .card-kicker {
+  margin: 0;
+}
+
+.swat-roulette-game {
+  --swat-font: Stencil, 'Stencil Std', Impact, Haettenschweiler, 'Arial Narrow Bold', 'Arial Black', sans-serif;
+}
+
+.swat-roulette-game .card-kicker {
+  font-family: var(--swat-font);
+  letter-spacing: 3px;
+}
+
+.swat-rules {
+  fill: #eadfcb;
+  font: 400 14px var(--swat-font);
+  letter-spacing: 0.8px;
+  paint-order: stroke;
+  stroke: #120b07;
+  stroke-linejoin: round;
+  stroke-width: 3px;
+}
+
+.swat-rules-title {
+  fill: #d49a62;
+  font-size: 15px;
+  letter-spacing: 3px;
+}
+
+.swat-rules-win { fill: #86d39c; }
+.swat-rules-lose { fill: #f08075; }
+.swat-rules-buyin { fill: #e7c77f; }
+
+.swat-table-label {
+  paint-order: stroke;
+  stroke: #1f0d33;
+  stroke-linejoin: round;
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
+.swat-table-price {
+  fill: #fff1cd;
+  font: 400 13px var(--swat-font);
+  letter-spacing: 0.8px;
+}
+
+.swat-table-label.unaffordable .swat-table-price { fill: #ff4d40; }
+.swat-table-label.unaffordable .swat-table-risk { fill: #ff8a7d; }
+
+.swat-table-risk {
+  fill: #ffb4a8;
+  font: 400 9px var(--swat-font);
+  letter-spacing: 1px;
+}
+
+.swat-roulette-game svg {
+  width: min(100%, 500px);
+  height: auto;
+}
+
 .bobby-game-dialog {
   width: min(100%, 620px);
   min-height: 0;
@@ -3589,6 +3667,37 @@ main {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.swat-roulette-image {
+  overflow: hidden;
+  padding: 0;
+  border-color: #8a4d5c;
+  background: #10131f;
+  box-shadow: none;
+}
+
+.swat-roulette-image svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.swat-light-red { animation: swat-flash-red 0.9s steps(1) infinite; }
+.swat-light-blue { animation: swat-flash-blue 0.9s steps(1) infinite; }
+
+@keyframes swat-flash-red {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0.25; }
+}
+
+@keyframes swat-flash-blue {
+  0%, 49% { opacity: 0.25; }
+  50%, 100% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swat-light-red, .swat-light-blue { animation: none; opacity: 1; }
 }
 
 .get-rich-quick-business {
@@ -5544,3 +5653,261 @@ main {
 }
 
 .casino-chip-rail-actions small { font-size: .72rem; }
+
+.swat-table.playable { cursor: pointer; }
+.swat-table.playable:hover rect:nth-of-type(3) { stroke: #f2d595; }
+.swat-table:focus { outline: none; }
+
+.swat-waiting {
+  fill: #f2d595;
+  font: 400 13px var(--swat-font);
+  letter-spacing: 1.5px;
+  paint-order: stroke;
+  stroke: #120b07;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.swat-waiting-error {
+  margin: 0;
+  color: #ff8a7d;
+  text-align: center;
+}
+
+.swat-match-backdrop { z-index: 60; }
+.swat-confirm-backdrop { z-index: 80; }
+
+.swat-match-dialog {
+  width: min(100%, 1120px);
+  max-height: 96vh;
+}
+
+.swat-match-dialog svg {
+  width: 100%;
+  height: auto;
+}
+
+.swat-match-dialog .card-kicker {
+  font-family: Stencil, 'Stencil Std', Impact, 'Arial Black', sans-serif;
+  letter-spacing: 3px;
+  margin: 0 0 10px;
+}
+
+.swat-match-badge { paint-order: stroke; stroke: #120b07; stroke-width: 3px; stroke-linejoin: round; }
+.swat-match-price { fill: #fff1cd; font: 400 12px var(--swat-font, Impact, sans-serif); letter-spacing: 0.8px; }
+.swat-match-risk { fill: #ffb4a8; font: 400 10px var(--swat-font, Impact, sans-serif); letter-spacing: 0.8px; }
+
+.swat-revolver { cursor: pointer; }
+.swat-revolver:focus { outline: none; }
+
+.swat-cylinder-backdrop { z-index: 70; }
+
+.swat-cylinder-dialog {
+  width: min(100%, 400px);
+  text-align: center;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.swat-cylinder-dialog svg {
+  width: min(100%, 300px);
+  height: auto;
+}
+
+.swat-cylinder-dialog .card-kicker {
+  font-family: Stencil, 'Stencil Std', Impact, 'Arial Black', sans-serif;
+  letter-spacing: 3px;
+  margin: 0 0 10px;
+}
+
+.swat-cylinder-count {
+  margin: 10px 0 0;
+  font-family: Stencil, 'Stencil Std', Impact, 'Arial Black', sans-serif;
+  letter-spacing: 2px;
+}
+
+.swat-cylinder-min {
+  margin: -4px 0 8px;
+  font-family: Stencil, 'Stencil Std', Impact, 'Arial Black', sans-serif;
+  letter-spacing: 1.5px;
+  font-size: 0.85rem;
+  color: #f2d595;
+}
+
+.swat-match-button { cursor: pointer; }
+.swat-match-button:hover rect:first-of-type { stroke: #f2d595; }
+.swat-match-button:focus { outline: none; }
+
+.swat-match-button-label {
+  fill: #f2d595;
+  font: 400 13px var(--swat-font, Impact, sans-serif);
+  letter-spacing: 1.5px;
+  pointer-events: none;
+}
+
+.swat-round {
+  margin: 0;
+  text-align: center;
+  font-family: Stencil, 'Stencil Std', Impact, 'Arial Black', sans-serif;
+  letter-spacing: 4px;
+  color: #f2d595;
+}
+
+.swat-turn,
+.swat-status {
+  margin: 2px 0;
+  text-align: center;
+  font-family: Stencil, 'Stencil Std', Impact, 'Arial Black', sans-serif;
+  letter-spacing: 1.5px;
+}
+
+.swat-status {
+  min-height: 1.3em;
+  font-size: 0.85rem;
+  color: #d9c9ac;
+}
+
+.swat-board {
+  position: relative;
+  width: min(100%, 120.47vh);
+  margin: 8px auto 0;
+}
+
+.swat-board svg {
+  width: 100%;
+  height: auto;
+  max-height: 64vh;
+}
+
+.swat-effects { font-size: 11px; fill: #fff1cd; }
+
+.swat-match-button.disabled { cursor: default; opacity: 0.5; }
+.swat-match-button.active rect:first-of-type { fill: #3a1219; stroke: #ff7b6b; }
+
+.swat-flash-text {
+  position: absolute;
+  left: 50%;
+  top: 34.7%;
+  z-index: 1;
+  transform: translate(-50%, -100%);
+  font: 400 clamp(24px, 5vw, 56px) Stencil, 'Stencil Std', Impact, 'Arial Black', sans-serif;
+  letter-spacing: 0.1em;
+  text-shadow: -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000;
+  pointer-events: none;
+}
+
+.swat-flash-text.hit { color: #ff2b1f; }
+.swat-flash-text.miss { color: #fff; }
+
+.swat-shield-line {
+  stroke: #8fd3ff;
+  stroke-width: 3;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 3px #8fd3ff);
+}
+
+.swat-match-dialog { position: relative; }
+
+.swat-match-dialog > .repayment-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+}
+
+.swat-gameover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  background: rgb(0 0 0 / 62%);
+  border-radius: 8px;
+  padding: 20px;
+  text-align: center;
+  font: 400 clamp(1.25rem, 3vw, 2.4rem) Stencil, 'Stencil Std', Impact, 'Arial Black', sans-serif;
+  letter-spacing: 5px;
+  color: #f2d595;
+}
+
+.swat-gameover p {
+  margin: 0;
+  font-size: clamp(0.85rem, 1.5vw, 1.15rem);
+  letter-spacing: 1px;
+}
+
+.swat-hand {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.swat-card {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 3px;
+  min-height: 150px;
+  padding: 8px 6px;
+  border: 2px solid #7a5a2c;
+  border-radius: 8px;
+  background: linear-gradient(160deg, #2a1318, #140a0d);
+  color: #eadfcb;
+  text-align: center;
+  cursor: pointer;
+}
+
+.swat-card strong {
+  font-family: Stencil, 'Stencil Std', Impact, 'Arial Black', sans-serif;
+  font-weight: 400;
+  font-size: 0.85rem;
+  letter-spacing: 1px;
+  color: #f2d595;
+}
+
+.swat-card span { font-size: 0.72rem; line-height: 1.25; color: #cdbfa5; }
+.swat-card-art { width: 52px; height: 52px; }
+.swat-card.ready { border-color: #d49a62; box-shadow: 0 0 10px rgb(212 154 98 / 45%); }
+.swat-card.selected { border-color: #ff7b6b; transform: translateY(-5px); }
+.swat-card:disabled { cursor: default; opacity: 0.8; }
+.swat-card.empty { border-style: dashed; border-color: #3a2a22; background: transparent; cursor: default; }
+
+.swat-hand-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.swat-hand-actions button,
+.swat-gameover button {
+  padding: 8px 16px;
+  border: 1px solid #c5a366;
+  border-radius: 6px;
+  background: #1c0f12;
+  color: #f2d595;
+  font: 400 0.85rem Stencil, 'Stencil Std', Impact, 'Arial Black', sans-serif;
+  letter-spacing: 1.5px;
+  cursor: pointer;
+}
+
+.swat-hand-actions button:disabled { opacity: 0.4; cursor: default; }
+
+.swat-hand-row { cursor: pointer; }
+.swat-hand-row:focus { outline: none; }
+.swat-hand-backdrop { z-index: 65; }
+
+.swat-hand-popup {
+  width: min(100%, 1000px);
+  padding: 16px;
+  border: 2px solid #c5a366;
+  border-radius: 10px;
+  background: rgb(14 8 10 / 96%);
+}
+
+.swat-hand-popup .swat-hand { margin-top: 0; }
+
