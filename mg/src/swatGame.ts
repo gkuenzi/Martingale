@@ -6,7 +6,7 @@ export const swatCardTypes: SwatCardType[] = ['bullet', 'half', 'shield', 'heavy
 export const swatCardInfo: Record<SwatCardType, { title: string; description: string }> = {
   bullet: { title: '+1 Bullet', description: 'Adds a bullet to the chamber.' },
   half: { title: 'Remove a Bullet', description: 'Removes a bullet from the chamber.' },
-  shield: { title: 'Shield', description: 'Covers one bullet. Lasts for 2 shots.' },
+  shield: { title: 'Shield', description: 'Covers one bullet. Lasts for 2 shots at you.' },
   heavy: { title: 'Heavy Hitter', description: 'Next hit, on anyone, does 2 damage. Breaks a shield and does 1.' },
 }
 
@@ -114,8 +114,7 @@ export function fireShot(game: SwatGame, shooter: SwatSide, target: SwatSide, ro
     lives[target] = Math.max(0, lives[target] - damage)
   }
   const blocked = hit && damage === 0
-  if (shield.p > 0) shield.p -= 1
-  if (shield.c > 0) shield.c -= 1
+  if (shield[target] > 0) shield[target] -= 1
 
   const hands = { ...game.hands, [shooter]: refill(game.hands[shooter]) }
   if (hit && damage > 0) {
@@ -130,7 +129,7 @@ export function fireShot(game: SwatGame, shooter: SwatSide, target: SwatSide, ro
         lives,
         hands: { p: refill([]), c: refill([]) },
         turn: target,
-        shield: { p: 0, c: 0 },
+        shield,
         heavy: false,
         winner: null,
       },
@@ -150,7 +149,14 @@ export function fireShot(game: SwatGame, shooter: SwatSide, target: SwatSide, ro
 }
 
 // The CPU never looks at the player's hand; it only sees public state.
-export function cpuChooseCard(game: SwatGame): SwatCardType | null {
+export function cpuChooseCard(game: SwatGame, difficulty: number): SwatCardType | null {
+  if (difficulty > 0 && Math.random() < difficulty * 0.8) {
+    if (canUseCard(game, 'c', 'shield')) return 'shield'
+    if (canUseCard(game, 'c', 'heavy')) return 'heavy'
+    if (game.bullets >= 3 && !game.heavy && game.shield.c === 0 && canUseCard(game, 'c', 'half')) return 'half'
+    if ((game.heavy || game.lives.p === 1) && (game.shield.p === 0 || game.heavy) && canUseCard(game, 'c', 'bullet')) return 'bullet'
+    return null
+  }
   if (Math.random() < 0.15) return null
   const odds: Record<SwatCardType, number> = {
     shield: 0.85,
@@ -162,16 +168,23 @@ export function cpuChooseCard(game: SwatGame): SwatCardType | null {
   return order.find((type) => canUseCard(game, 'c', type) && Math.random() < odds[type]) ?? null
 }
 
-export function cpuChooseDiscard(game: SwatGame): number[] {
+export function cpuChooseDiscard(game: SwatGame, difficulty: number): number[] {
   const hand = game.hands.c
   const picked: number[] = []
   hand.forEach((card, index) => {
-    if (countOf(hand, card) === 1 && picked.length < 3 && Math.random() < 0.5) picked.push(index)
+    if (countOf(hand, card) === 1 && picked.length < 3 && Math.random() < 0.5 + difficulty * 0.3) picked.push(index)
   })
   return picked
 }
 
-export function cpuChooseTarget(game: SwatGame): SwatSide {
+export function cpuChooseTarget(game: SwatGame, difficulty: number): SwatSide {
+  if (difficulty > 0 && Math.random() < difficulty * 0.8) {
+    if (game.heavy) return 'p'
+    if (game.lives.p === 1 && game.shield.p === 0 && game.bullets >= 3) return 'p'
+    if (game.shield.c > 0) return 'c'
+    if (game.lives.c === 1 || game.bullets >= 3) return 'p'
+    return 'c'
+  }
   const hitChance = game.bullets / swatChambers
   let selfChance = hitChance <= 1 / 6 + 0.01 ? 0.7 : hitChance <= 2 / 6 + 0.01 ? 0.4 : hitChance <= 0.5 ? 0.15 : 0.05
   if (game.shield.c > 0) selfChance += 0.25

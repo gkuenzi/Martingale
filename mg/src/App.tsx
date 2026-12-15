@@ -4107,6 +4107,7 @@ function SwatRouletteTables({ balance, riskLevel, onBuyIn, onResult, onClose }: 
         <SwatMatch
           price={swatRouletteTables[matchIndex].price}
           risk={swatRouletteTables[matchIndex].risk}
+          difficulty={matchIndex / (swatRouletteTables.length - 1)}
           currentRisk={riskLevel}
           onLeave={() => requestLeave('table')}
           onFinish={(winner) => settleMatch(winner, matchIndex)}

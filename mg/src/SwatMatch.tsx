@@ -103,9 +103,10 @@ function describeShot(result: SwatShotResult) {
   return `${who} shot ${at}: HIT! ${victim} lost ${damage} heart${damage === 1 ? '' : 's'}.`
 }
 
-export function SwatMatch({ price, risk, currentRisk, onLeave, onFinish, paused, waitForLeaveDecision }: {
+export function SwatMatch({ price, risk, difficulty, currentRisk, onLeave, onFinish, paused, waitForLeaveDecision }: {
   price: number
   risk: number
+  difficulty: number
   currentRisk: number
   onLeave: () => void
   onFinish: (winner: SwatSide) => void
@@ -189,21 +190,21 @@ export function SwatMatch({ price, risk, currentRisk, onLeave, onFinish, paused,
     setMessage("Opponent's turn…")
     if (!await waitForAction(1650)) return
     for (let uses = 0; uses < 2 && aliveRef.current; uses += 1) {
-      const type = cpuChooseCard(gameRef.current)
+      const type = cpuChooseCard(gameRef.current, difficulty)
       if (!type) break
       setMessage(`Opponent uses ${swatCardInfo[type].title}.`)
       commit(playCard(gameRef.current, 'c', type))
       if (!await waitForAction(1850)) return
     }
     if (!aliveRef.current) return
-    const discards = cpuChooseDiscard(gameRef.current)
+    const discards = cpuChooseDiscard(gameRef.current, difficulty)
     if (discards.length > 0) {
       setMessage(`Opponent discards ${discards.length} card${discards.length === 1 ? '' : 's'}.`)
       commit(discardCards(gameRef.current, 'c', discards))
       if (!await waitForAction(1750)) return
     }
     if (!aliveRef.current) return
-    const target = cpuChooseTarget(gameRef.current)
+    const target = cpuChooseTarget(gameRef.current, difficulty)
     aimAt(target)
     setMessage(target === 'p' ? 'Opponent aims at you…' : 'Opponent aims at themselves…')
     if (!await waitForAction(1850)) return
